@@ -1,0 +1,12 @@
+# MMIExchanges
+ModuleMMIExchangesName = MMI Exchanges
+MMIExchangesDescription = Customer exchanges (emails, calls, text messages…) linked to records, whatever the provider
+MMIExchangesSetup = MMI Exchanges setup
+MMIEXCHANGES_DEFAULT_COUNTRY = Default country for phone numbers (ISO code, e.g. FR)
+MMIEXCHANGES_GENERIC_ADDRESSES = Generic addresses never linked to a third party (comma separated, * wildcard)
+MMIEXCHANGES_AGENDA_TRACE = Keep a short trace of sent messages in the agenda
+MMIEXCHANGES_TAB_OBJECTS = Records showing the "Exchanges" tab
+Permission43783001 = Read exchanges of the records you can see
+Permission43783002 = Read all exchanges, including private ones
+Permission43783003 = Link or unlink an exchange manually
+Permission43783004 = Administer exchanges (setup, import)
