@@ -1,0 +1,12 @@
+# MMIExchanges
+ModuleMMIExchangesName = MMI Échanges
+MMIExchangesDescription = Échanges avec les clients (emails, appels, SMS…) rattachés aux fiches, quel que soit le fournisseur
+MMIExchangesSetup = Configuration de MMI Échanges
+MMIEXCHANGES_DEFAULT_COUNTRY = Pays par défaut des numéros de téléphone (code ISO, ex. FR)
+MMIEXCHANGES_GENERIC_ADDRESSES = Adresses génériques jamais rattachées à un tiers (séparées par des virgules, joker *)
+MMIEXCHANGES_AGENDA_TRACE = Garder une trace courte des envois dans l'agenda
+MMIEXCHANGES_TAB_OBJECTS = Fiches qui affichent l'onglet « Échanges »
+Permission43783001 = Voir les échanges des fiches que l'on peut voir
+Permission43783002 = Voir tous les échanges, y compris privés
+Permission43783003 = Rattacher ou détacher un échange à la main
+Permission43783004 = Administrer les échanges (réglages, reprise)
