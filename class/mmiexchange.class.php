@@ -279,6 +279,33 @@ class MmiExchange extends CommonObject
 				$changed = $this->insertLink($id, $rl['element_type'], $rl['fk_element'], $origin, $dates, $user) || $changed;
 			}
 		}
+		// Correspondant email sans fiche, à un domaine déclaré par un tiers : lien « domain » (RM4196).
+		if ($data['channel'] === 'email') {
+			if (!class_exists('MmiExchangeRelink')) {
+				dol_include_once('/mmiexchanges/class/mmiexchangerelink.class.php');
+			}
+			foreach ($addressIds as $a) {
+				$fkAddress = (int) $a[0];
+				$hasRecord = false;
+				foreach ($addr->fetchRecordLinks($fkAddress) as $rl) {
+					if ($rl['element_type'] === 'societe' || $rl['element_type'] === 'socpeople') {
+						$hasRecord = true;
+						break;
+					}
+				}
+				if ($hasRecord) {
+					continue;
+				}
+				$resql = $this->db->query('SELECT domain, is_generic FROM '.$this->db->prefix()."mmiexchanges_address WHERE rowid = ".$fkAddress." AND kind = 'email'");
+				$ao = $resql ? $this->db->fetch_object($resql) : null;
+				if ($ao && !(int) $ao->is_generic) {
+					$fkSocDomain = MmiExchangeRelink::thirdpartyForDomain($this->db, $ao->domain);
+					if ($fkSocDomain > 0) {
+						$changed = $this->insertLink($id, 'societe', $fkSocDomain, 'domain', $dates, $user) || $changed;
+					}
+				}
+			}
+		}
 		$this->refreshMainThirdparty($id);
 
 		$this->db->commit();

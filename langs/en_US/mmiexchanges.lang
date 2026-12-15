@@ -42,3 +42,9 @@ MMIExchanges_category_bulk = Bulk
 
 # Sends from Dolibarr (RM4071)
 MMIExchangesTraceNote = Email content in the Exchanges tab (exchange #%s).
+
+# Relinking (RM4196)
+MMIExchangesDomains = Email domains (exchanges)
+MMIExchangesDomainsHelp = Email domains of this third party, comma separated (e.g. example.com). Exchanges with an unknown address at these domains (subdomains included) are linked to the third party. Public domains (gmail.com…) are ignored.
+MMIEXCHANGES_RELINK_ON_CHANGE = Recompute exchange links when a third party, contact or user changes (email, phone, domain)
+MMIEXCHANGES_PUBLIC_DOMAINS = Public email domains in addition to the built-in list (never linked by domain), comma separated

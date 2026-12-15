@@ -1,0 +1,201 @@
+<?php
+/* Test d'intégration du recalcul des rattachements (RM4196), sur une base Dolibarr de DÉVELOPPEMENT.
+ * Réinitialise le module (extrafield des domaines), crée un tiers et un contact de test, enregistre des
+ * échanges AVANT que les fiches portent les adresses, modifie les fiches et vérifie les liens recalculés
+ * (email, téléphone, domaine déclaré, domaine grand public, lien manuel, suppression, script), puis
+ * supprime tout ce qu'il a créé. N'envoie rien.
+ *
+ * php8.3 test/integration/relink_test.php [--host=<HTTP_HOST du conf.php>] [--keep-module]
+ */
+
+if (PHP_SAPI !== 'cli') {
+	die('CLI only');
+}
+$opts = getopt('', array('host::', 'keep-module'));
+define('NOSESSION', '1');
+define('NOREQUIREMENU', 1);
+define('NOREQUIREHTML', 1);
+define('NOREQUIREAJAX', 1);
+define('NOLOGIN', 1);
+$_SERVER['HTTP_HOST'] = $opts['host'] ?? 'localhost';
+require dirname(__DIR__, 4).'/master.inc.php';
+require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
+require_once DOL_DOCUMENT_ROOT.'/core/class/translate.class.php';
+require_once DOL_DOCUMENT_ROOT.'/user/class/user.class.php';
+require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+require_once DOL_DOCUMENT_ROOT.'/contact/class/contact.class.php';
+
+$langs = new Translate('', $conf);
+$langs->setDefaultLang('fr_FR');
+$user = new User($db);
+$res = $db->query('SELECT rowid FROM '.$db->prefix().'user WHERE admin = 1 AND statut = 1 ORDER BY rowid LIMIT 1');
+$user->fetch((int) $db->fetch_object($res)->rowid);
+$user->getrights();
+
+$fails = 0;
+function check($label, $condition)
+{
+	global $fails;
+	echo ($condition ? 'OK  ' : 'KO  ').$label."\n";
+	if (!$condition) {
+		$fails++;
+	}
+}
+function count_rows($table, $where)
+{
+	global $db;
+	$r = $db->query('SELECT COUNT(*) AS n FROM '.$db->prefix().$table.' WHERE '.$where);
+	return (int) $db->fetch_object($r)->n;
+}
+function has_link($id, $type, $fk, $origin)
+{
+	return count_rows('mmiexchanges_link', 'fk_exchange = '.((int) $id)." AND element_type = '".$type."' AND fk_element = ".((int) $fk)." AND origin = '".$origin."'") === 1;
+}
+
+// 1. Module actif et réinitialisé (extrafield des domaines, triggers, réglages)
+$wasActive = (bool) getDolGlobalInt('MAIN_MODULE_MMIEXCHANGES');
+$act = activateModule('modMMIExchanges', 1, 1);
+check('activation sans erreur', empty($act['errors']));
+if (!class_exists('modMMIExchanges')) {
+	dol_include_once('/mmiexchanges/core/modules/modMMIExchanges.class.php');
+}
+$rc = new ReflectionClass('modMMIExchanges');
+$own = dirname(__DIR__, 2).'/core/modules/modMMIExchanges.class.php';
+if (realpath($rc->getFileName()) === realpath($own)) {
+	$mod = new modMMIExchanges($db);
+	check('réinitialisation', $mod->init() > 0);
+} else {
+	// Plusieurs copies du module sur la machine (worktrees) : Dolibarr a chargé une autre copie. On
+	// réinitialise avec CE descripteur, dans un processus à part (une classe ne se déclare qu'une fois).
+	$code = '$_SERVER["HTTP_HOST"]='.var_export($_SERVER['HTTP_HOST'], true).'; define("NOSESSION",1); define("NOLOGIN",1); define("NOREQUIREMENU",1); define("NOREQUIREHTML",1); define("NOREQUIREAJAX",1);'
+		.'require '.var_export(DOL_DOCUMENT_ROOT.'/master.inc.php', true).'; require_once DOL_DOCUMENT_ROOT."/core/class/translate.class.php"; require_once DOL_DOCUMENT_ROOT."/user/class/user.class.php";'
+		.'$langs = new Translate("", $conf); $langs->setDefaultLang("fr_FR"); $user = new User($db); $user->fetch('.((int) $user->id).'); $user->getrights();'
+		.'require '.var_export($own, true).'; $m = new modMMIExchanges($db); echo $m->init();';
+	$out = shell_exec(escapeshellcmd(PHP_BINARY).' -r '.escapeshellarg($code).' 2>/dev/null');
+	check('réinitialisation (descripteur de cette copie, processus à part)', substr(trim((string) $out), -1) === '1');
+}
+$conf->global->MAIN_MODULE_MMIEXCHANGES = 1;
+$conf->mmiexchanges = new stdClass();
+$conf->mmiexchanges->enabled = 1;
+$conf->modules_parts['triggers']['mmiexchanges'] = '/mmiexchanges/core/triggers/';
+if (!class_exists('MmiExchange')) {
+	dol_include_once('/mmiexchanges/class/mmiexchange.class.php');
+}
+if (!class_exists('MmiExchangeRelink')) {
+	dol_include_once('/mmiexchanges/class/mmiexchangerelink.class.php');
+}
+if (!class_exists('MmiExchangeReader')) {
+	dol_include_once('/mmiexchanges/class/mmiexchangereader.class.php');
+}
+check('extrafield des domaines du tiers', MmiExchangeRelink::hasDomainField($db));
+$r = $db->query("SHOW INDEX FROM ".$db->prefix()."mmiexchanges_address WHERE Key_name = 'idx_mmiexchanges_address_domain'");
+check('index (genre, domaine) des correspondants', $r && $db->num_rows($r) === 2);
+
+// 2. Fiches SANS adresses ni numéro
+$tag = 'rm4196-'.dol_print_date(dol_now(), '%Y%m%d%H%M%S');
+$dom = $tag.'.test';
+$soc = new Societe($db);
+$soc->name = 'TEST '.$tag;
+$soc->client = 0;
+$socId = $soc->create($user);
+check('tiers de test créé', $socId > 0);
+$ctc = new Contact($db);
+$ctc->lastname = 'Contact '.$tag;
+$ctc->socid = $socId;
+$ctcId = $ctc->create($user);
+check('contact de test créé', $ctcId > 0);
+
+$clientEmail = 'client@'.$dom;
+$ids = array();
+function rec($n, array $participants, $channel = 'email')
+{
+	global $db, $user, $tag, $ids;
+	$x = new MmiExchange($db);
+	$id = $x->record(array('channel' => $channel, 'direction' => 'in', 'date' => dol_now() - 600 + $n, 'ext_ref' => '<'.$tag.'-'.$n.'@x.test>',
+		'provider' => 'test', 'subject' => 'Test '.$n, 'body_text' => 'Corps '.$n, 'status' => 'received', 'participants' => $participants), $user);
+	$ids[] = $id;
+	return $id;
+}
+$e1 = rec(1, array(array('role' => 'from', 'value' => $clientEmail), array('role' => 'to', 'value' => 'moi@exemple.test')));
+check('échange 1 enregistré avant que le contact ait l\'adresse', $e1 > 0 && !has_link($e1, 'socpeople', $ctcId, 'sender'));
+
+// 3. Ajout de l'email au contact → l'échange apparaît sur le contact et son tiers
+$ctc->fetch($ctcId);
+$ctc->email = $clientEmail;
+check('contact modifié (trigger CONTACT_MODIFY)', $ctc->update($ctcId, $user) > 0);
+check('lien déduit contact ← expéditeur', has_link($e1, 'socpeople', $ctcId, 'sender'));
+check('tiers principal de l\'échange = tiers du contact', count_rows('mmiexchanges_exchange', 'rowid = '.$e1.' AND fk_soc = '.$socId) === 1);
+$reader = new MmiExchangeReader($db, $user);
+$onSoc = $reader->listFor('societe', $socId);
+check('onglet du tiers : l\'échange apparaît (contacts inclus)', in_array($e1, array_map(function ($r) { return (int) (is_array($r) ? $r['id'] : $r->id); }, $onSoc), true));
+
+// 4. Lien manuel, puis retrait de l'email → lien déduit retiré, manuel conservé
+$m = new MmiExchange($db);
+$m->addLink($e1, 'socpeople', $ctcId, 'manuel', $user);
+$ctc->fetch($ctcId);
+$ctc->email = '';
+$ctc->update($ctcId, $user);
+check('email retiré : lien déduit retiré', !has_link($e1, 'socpeople', $ctcId, 'sender'));
+check('email retiré : lien manuel conservé', has_link($e1, 'socpeople', $ctcId, 'manuel'));
+check('email retiré : rattachement du correspondant retiré', count_rows('mmiexchanges_address_link', "element_type = 'socpeople' AND fk_element = ".$ctcId." AND source = 'fiche'") === 0);
+
+// 5. Téléphone ajouté au tiers → l'appel s'y rattache
+$e2 = rec(2, array(array('role' => 'from', 'value' => '04 99 77 66 55')), 'call');
+check('appel enregistré sans tiers', $e2 > 0 && !has_link($e2, 'societe', $socId, 'sender'));
+$soc->fetch($socId);
+$soc->phone = '+33 4 99 77 66 55';
+check('tiers modifié (trigger COMPANY_MODIFY)', $soc->update($socId, $user) > 0);
+check('téléphone ajouté : lien déduit tiers ← appelant', has_link($e2, 'societe', $socId, 'sender'));
+
+// 6. Domaine déclaré sur le tiers → rattachement « domain » des correspondants sans fiche
+$e3 = rec(3, array(array('role' => 'from', 'value' => 'inconnu@'.$dom)));
+$e5 = rec(5, array(array('role' => 'from', 'value' => $tag.'@gmail.com')));
+$soc->fetch($socId);
+$soc->fetch_optionals();
+$soc->array_options['options_mmiexchanges_domains'] = $dom.', gmail.com';
+check('domaines déclarés enregistrés', $soc->update($socId, $user) > 0);
+check('domaine déclaré : lien « domain »', has_link($e3, 'societe', $socId, 'domain'));
+check('domaine grand public déclaré : ignoré', !has_link($e5, 'societe', $socId, 'domain'));
+$e4 = rec(4, array(array('role' => 'from', 'value' => 'autre@sub.'.$dom)));
+check('enregistrement après déclaration : sous-domaine rattaché', has_link($e4, 'societe', $socId, 'domain'));
+
+// 7. Script de recalcul : essai à blanc puis écriture
+$db->query('DELETE FROM '.$db->prefix().'mmiexchanges_link WHERE fk_exchange = '.$e3." AND origin = 'domain'");
+$php = PHP_BINARY;
+$script = dirname(__DIR__, 2).'/scripts/mmiexchanges_rematch.php';
+$out = shell_exec(escapeshellcmd($php).' '.escapeshellarg($script).' --type=societe --from-id='.($socId - 1).' --limit=1'.(isset($opts['host']) ? ' --host='.escapeshellarg($opts['host']) : '').' 2>&1');
+check('script, essai à blanc : écart compté', strpos((string) $out, 'liens d\'échanges : +1') !== false);
+check('script, essai à blanc : rien écrit', !has_link($e3, 'societe', $socId, 'domain'));
+$out = shell_exec(escapeshellcmd($php).' '.escapeshellarg($script).' --write --type=societe --from-id='.($socId - 1).' --limit=1'.(isset($opts['host']) ? ' --host='.escapeshellarg($opts['host']) : '').' 2>&1');
+check('script --write : lien rétabli', has_link($e3, 'societe', $socId, 'domain'));
+$out = shell_exec(escapeshellcmd($php).' '.escapeshellarg($script).' --type=societe --from-id='.($socId - 1).' --limit=1'.(isset($opts['host']) ? ' --host='.escapeshellarg($opts['host']) : '').' 2>&1');
+check('script relancé : plus rien à faire (reprenable)', strpos((string) $out, 'liens d\'échanges : +0 / -0') !== false);
+
+// 8. Suppression du contact → ses liens déduits partent (re-déduit d'abord par l'email remis)
+$ctc->fetch($ctcId);
+$ctc->email = $clientEmail;
+$ctc->update($ctcId, $user);
+check('email remis : lien déduit rétabli', has_link($e1, 'socpeople', $ctcId, 'sender'));
+$db->query('DELETE FROM '.$db->prefix().'mmiexchanges_link WHERE fk_exchange = '.$e1." AND origin = 'manuel'");
+$ctc->delete($user);
+check('contact supprimé : liens déduits retirés', count_rows('mmiexchanges_link', "element_type = 'socpeople' AND fk_element = ".$ctcId) === 0);
+check('contact supprimé : échange conservé', count_rows('mmiexchanges_exchange', 'rowid = '.$e1) === 1);
+
+// 9. Nettoyage
+$list = implode(',', array_map('intval', $ids));
+foreach (array('link', 'participant', 'body') as $t) {
+	$db->query('DELETE FROM '.$db->prefix().'mmiexchanges_'.$t.' WHERE fk_exchange IN ('.$list.')');
+}
+$db->query('DELETE FROM '.$db->prefix().'mmiexchanges_exchange WHERE rowid IN ('.$list.')');
+$addrWhere = "(value LIKE '%".$db->escape($tag)."%' OR value IN ('moi@exemple.test', '+33499776655'))";
+$db->query('DELETE FROM '.$db->prefix().'mmiexchanges_address_link WHERE fk_address IN (SELECT rowid FROM (SELECT rowid FROM '.$db->prefix().'mmiexchanges_address WHERE '.$addrWhere.') AS t)');
+$db->query('DELETE FROM '.$db->prefix().'mmiexchanges_address WHERE '.$addrWhere);
+$soc->delete($socId, $user);
+check('nettoyage : plus aucune trace', count_rows('mmiexchanges_exchange', 'rowid IN ('.$list.')') === 0 && count_rows('mmiexchanges_address', $addrWhere) === 0
+	&& count_rows('societe', 'rowid = '.$socId) === 0);
+if (!$wasActive && !isset($opts['keep-module'])) {
+	unActivateModule('modMMIExchanges');
+}
+
+echo ($fails ? "ÉCHEC : $fails contrôle(s) KO\n" : "Tout est vert\n");
+exit($fails ? 1 : 0);
