@@ -56,16 +56,37 @@ function has_link($id, $type, $fk, $origin)
 $wasActive = (bool) getDolGlobalInt('MAIN_MODULE_MMIEXCHANGES');
 $act = activateModule('modMMIExchanges', 1, 1);
 check('activation sans erreur', empty($act['errors']));
-dol_include_once('/mmiexchanges/core/modules/modMMIExchanges.class.php');
-$mod = new modMMIExchanges($db);
-check('réinitialisation', $mod->init() > 0);
+if (!class_exists('modMMIExchanges')) {
+	dol_include_once('/mmiexchanges/core/modules/modMMIExchanges.class.php');
+}
+$rc = new ReflectionClass('modMMIExchanges');
+$own = dirname(__DIR__, 2).'/core/modules/modMMIExchanges.class.php';
+if (realpath($rc->getFileName()) === realpath($own)) {
+	$mod = new modMMIExchanges($db);
+	check('réinitialisation', $mod->init() > 0);
+} else {
+	// Plusieurs copies du module sur la machine (worktrees) : Dolibarr a chargé une autre copie. On
+	// réinitialise avec CE descripteur, dans un processus à part (une classe ne se déclare qu'une fois).
+	$code = '$_SERVER["HTTP_HOST"]='.var_export($_SERVER['HTTP_HOST'], true).'; define("NOSESSION",1); define("NOLOGIN",1); define("NOREQUIREMENU",1); define("NOREQUIREHTML",1); define("NOREQUIREAJAX",1);'
+		.'require '.var_export(DOL_DOCUMENT_ROOT.'/master.inc.php', true).'; require_once DOL_DOCUMENT_ROOT."/core/class/translate.class.php"; require_once DOL_DOCUMENT_ROOT."/user/class/user.class.php";'
+		.'$langs = new Translate("", $conf); $langs->setDefaultLang("fr_FR"); $user = new User($db); $user->fetch('.((int) $user->id).'); $user->getrights();'
+		.'require '.var_export($own, true).'; $m = new modMMIExchanges($db); echo $m->init();';
+	$out = shell_exec(escapeshellcmd(PHP_BINARY).' -r '.escapeshellarg($code).' 2>/dev/null');
+	check('réinitialisation (descripteur de cette copie, processus à part)', substr(trim((string) $out), -1) === '1');
+}
 $conf->global->MAIN_MODULE_MMIEXCHANGES = 1;
 $conf->mmiexchanges = new stdClass();
 $conf->mmiexchanges->enabled = 1;
 $conf->modules_parts['triggers']['mmiexchanges'] = '/mmiexchanges/core/triggers/';
-dol_include_once('/mmiexchanges/class/mmiexchange.class.php');
-dol_include_once('/mmiexchanges/class/mmiexchangerelink.class.php');
-dol_include_once('/mmiexchanges/class/mmiexchangereader.class.php');
+if (!class_exists('MmiExchange')) {
+	dol_include_once('/mmiexchanges/class/mmiexchange.class.php');
+}
+if (!class_exists('MmiExchangeRelink')) {
+	dol_include_once('/mmiexchanges/class/mmiexchangerelink.class.php');
+}
+if (!class_exists('MmiExchangeReader')) {
+	dol_include_once('/mmiexchanges/class/mmiexchangereader.class.php');
+}
 check('extrafield des domaines du tiers', MmiExchangeRelink::hasDomainField($db));
 $r = $db->query("SHOW INDEX FROM ".$db->prefix()."mmiexchanges_address WHERE Key_name = 'idx_mmiexchanges_address_domain'");
 check('index (genre, domaine) des correspondants', $r && $db->num_rows($r) === 2);
