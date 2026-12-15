@@ -60,7 +60,10 @@ class modMMIExchanges extends DolibarrModules
 
 		$this->const = array();
 
-		$this->tabs = array();
+		// Onglet « Échanges » (RM4070) : affiché selon le réglage MMIEXCHANGES_TAB_OBJECTS, masqué quand
+		// mmimail porte encore le sien (sauf MMIEXCHANGES_TAB_WITH_MMIMAIL). Conditions évaluées à l'affichage.
+		require_once __DIR__.'/../../class/mmiexchangestab.class.php';
+		$this->tabs = MmiExchangesTab::tabsForDescriptor();
 		$this->dictionaries = array();
 		$this->boxes = array();
 		$this->cronjobs = array();
