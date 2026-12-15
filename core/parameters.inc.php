@@ -7,7 +7,8 @@ $arrayofparameters = array(
 	'MMIEXCHANGES_DEFAULT_COUNTRY'=>array('type'=>'string', 'enabled'=>1, 'default'=>'FR'),
 	// Adresses à ne jamais rattacher à un tiers, séparées par des virgules, joker * accepté.
 	'MMIEXCHANGES_GENERIC_ADDRESSES'=>array('type'=>'textarea', 'enabled'=>1, 'default'=>'noreply@*,no-reply@*,donotreply@*,mailer-daemon@*,postmaster@*'),
-	// Trace courte des envois dans l'agenda (D085) : effet dans RM4071.
+	// Trace courte des envois dans l'agenda (D085, RM4071) : oui = l'événement AC_*_SENTBYMAIL reste, sans
+	// son corps ; non = plus d'événement (les relances mmicrm s'appuient dessus : à laisser à oui avec mmicrm).
 	'MMIEXCHANGES_AGENDA_TRACE'=>array('type'=>'yesno', 'enabled'=>1, 'default'=>1),
 	// Fiches qui affichent l'onglet « Échanges » (RM4070) : thirdparty, contact, project, propal, order, invoice.
 	'MMIEXCHANGES_TAB_OBJECTS'=>array('type'=>'string', 'enabled'=>1, 'default'=>'thirdparty,contact,project,propal,order,invoice'),

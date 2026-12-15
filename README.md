@@ -38,12 +38,28 @@ Les fournisseurs n'écrivent jamais en SQL dans ces tables : ils passent par `re
   masqué quand mmimail est actif, sauf réglage `MMIEXCHANGES_TAB_WITH_MMIMAIL`. Les conditions des onglets
   sont évaluées par `verifCond()` : pas de point, de crochet ni de regex (refusés par `dol_eval`).
 
+## Envois faits depuis Dolibarr (RM4071, D085)
+
+- Chaque trigger natif `*_SENTBYMAIL` (devis, commande, facture, tiers, contact…) devient un échange :
+  fournisseur `core`, référence = Message-ID, liens vers l'objet, son projet, son tiers et les contacts
+  destinataires. Une copie lue plus tard dans « Envoyés » (mmimail) retombe sur le même échange.
+- Trace courte : l'événement d'agenda `AC_*_SENTBYMAIL` du cœur est **gardé** (les relances de mmicrm
+  s'en servent), son corps est remplacé par un renvoi vers l'échange, seulement une fois le corps
+  enregistré dans l'échange.
+- Réglage `MMIEXCHANGES_AGENDA_TRACE` : à « non », les `MAIN_AGENDA_ACTIONAUTO_*_SENTBYMAIL` actifs sont
+  coupés (et mémorisés pour être rétablis à l'identique à « oui ») ; la capture continue. À laisser à
+  « oui » avec mmicrm. Appliqué à l'affichage de la configuration et, au plus tard, au premier envoi.
+- Le trigger du module (priorité 99) passe après celui de l'agenda (50), qui vide `$object->actionmsg` :
+  le corps est alors lu dans l'événement créé.
+
 ## Tests
 
 ```bash
 php test/unit/address_test.php        # sans base
 php test/unit/exchange_data_test.php  # sans base
 php test/unit/tab_test.php            # sans base (onglet)
+php test/unit/nativemail_test.php     # sans base (envois natifs)
 php8.3 test/integration/record_test.php --host=<HTTP_HOST>   # base Dolibarr de DÉVELOPPEMENT, nettoie derrière lui
 php8.3 test/integration/tab_test.php --host=<HTTP_HOST>      # onglet : conditions, rattachement manuel
+php8.3 test/integration/nativemail_test.php --host=<HTTP_HOST> # envois natifs, trace courte (aucun email envoyé)
 ```

@@ -18,4 +18,10 @@ require_once '../main_load.inc.php';
 
 require_once __DIR__.'/../core/parameters.inc.php';
 
+// Trace courte des envois dans l'agenda (D085, RM4071) : le réglage pilote les réglages natifs
+// MAIN_AGENDA_ACTIONAUTO_*_SENTBYMAIL (coupés à « non », rétablis à « oui »). Appliqué à chaque
+// affichage de cette page (l'interrupteur est en ajax) et, au plus tard, au premier envoi suivant.
+dol_include_once('/mmiexchanges/class/mmiexchangesnativemail.class.php');
+MmiExchangesNativeMail::syncTraceSetting($db);
+
 require_once '../../mmicommon/admin/mmisetup_1.inc.php';

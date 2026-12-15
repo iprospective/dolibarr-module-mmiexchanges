@@ -55,7 +55,9 @@ $admin->clearrights();
 $admin->getrights();
 require_once dirname(__DIR__, 2).'/class/mmiexchange.class.php';
 require_once dirname(__DIR__, 2).'/class/mmiexchangereader.class.php';
-require_once dirname(__DIR__, 2).'/class/mmiexchangestab.class.php';
+if (!class_exists('MmiExchangesTab')) {
+	require_once dirname(__DIR__, 2).'/class/mmiexchangestab.class.php';
+}
 
 // ── Conditions d'affichage, évaluées par le cœur (verifCond) ──────────────────
 $saved = array();

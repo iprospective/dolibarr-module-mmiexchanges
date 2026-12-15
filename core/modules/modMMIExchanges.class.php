@@ -42,7 +42,8 @@ class modMMIExchanges extends DolibarrModules
 		$this->picto = 'logo@mmiexchanges';
 
 		$this->module_parts = array(
-			'triggers' => 0,
+			// Capture des envois natifs *_SENTBYMAIL (RM4071)
+			'triggers' => 1,
 			'hooks' => array(),
 			'moduleforexternal' => 0,
 		);
@@ -62,7 +63,9 @@ class modMMIExchanges extends DolibarrModules
 
 		// Onglet « Échanges » (RM4070) : affiché selon le réglage MMIEXCHANGES_TAB_OBJECTS, masqué quand
 		// mmimail porte encore le sien (sauf MMIEXCHANGES_TAB_WITH_MMIMAIL). Conditions évaluées à l'affichage.
-		require_once __DIR__.'/../../class/mmiexchangestab.class.php';
+		if (!class_exists('MmiExchangesTab')) {
+			require_once __DIR__.'/../../class/mmiexchangestab.class.php';
+		}
 		$this->tabs = MmiExchangesTab::tabsForDescriptor();
 		$this->dictionaries = array();
 		$this->boxes = array();
@@ -121,7 +124,16 @@ class modMMIExchanges extends DolibarrModules
 
 		$this->remove($options);
 
-		return $this->_init(array(), $options);
+		$res = $this->_init(array(), $options);
+		// Trace courte des envois (D085) : applique le réglage aux réglages natifs de l'agenda.
+		if ($res > 0) {
+			if (!class_exists('MmiExchangesNativeMail')) {
+				require_once __DIR__.'/../../class/mmiexchangesnativemail.class.php';
+			}
+			MmiExchangesNativeMail::syncTraceSetting($this->db);
+		}
+
+		return $res;
 	}
 
 	/**
