@@ -4,7 +4,7 @@ MMIExchangesDescription = Échanges avec les clients (emails, appels, SMS…) ra
 MMIExchangesSetup = Configuration de MMI Échanges
 MMIEXCHANGES_DEFAULT_COUNTRY = Pays par défaut des numéros de téléphone (code ISO, ex. FR)
 MMIEXCHANGES_GENERIC_ADDRESSES = Adresses génériques jamais rattachées à un tiers (séparées par des virgules, joker *)
-MMIEXCHANGES_AGENDA_TRACE = Garder une trace courte des envois dans l'agenda
+MMIEXCHANGES_AGENDA_TRACE = Garder une trace courte des envois dans l'agenda (sans le corps de l'email ; à laisser à oui avec les relances de mmicrm)
 MMIEXCHANGES_TAB_OBJECTS = Fiches qui affichent l'onglet « Échanges »
 Permission43783001 = Voir les échanges des fiches que l'on peut voir
 Permission43783002 = Voir tous les échanges, y compris privés
@@ -39,3 +39,6 @@ MMIExchanges_direction_out = Sortant
 MMIExchanges_category_normal = Normal
 MMIExchanges_category_auto = Automatique
 MMIExchanges_category_bulk = Envoi de masse
+
+# Envois depuis Dolibarr (RM4071)
+MMIExchangesTraceNote = Contenu de l'email dans l'onglet Échanges (échange n° %s).

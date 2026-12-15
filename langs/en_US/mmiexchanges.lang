@@ -39,3 +39,6 @@ MMIExchanges_direction_out = Outbound
 MMIExchanges_category_normal = Normal
 MMIExchanges_category_auto = Automatic
 MMIExchanges_category_bulk = Bulk
+
+# Sends from Dolibarr (RM4071)
+MMIExchangesTraceNote = Email content in the Exchanges tab (exchange #%s).
