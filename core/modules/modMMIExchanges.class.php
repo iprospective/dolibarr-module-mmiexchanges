@@ -122,6 +122,11 @@ class modMMIExchanges extends DolibarrModules
 			}
 		}
 
+		// Domaines déclarés d'un tiers (RM4196) : rattachement par domaine des correspondants sans fiche.
+		include_once DOL_DOCUMENT_ROOT.'/core/class/extrafields.class.php';
+		$extrafields = new ExtraFields($this->db);
+		$extrafields->addExtraField('mmiexchanges_domains', 'MMIExchangesDomains', 'varchar', 200, 255, 'thirdparty', 0, 0, '', '', 1, '', 1, 'MMIExchangesDomainsHelp', '', 0, 'mmiexchanges@mmiexchanges', 'isModEnabled("mmiexchanges")');
+
 		$this->remove($options);
 
 		$res = $this->_init(array(), $options);

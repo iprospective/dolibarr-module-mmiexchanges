@@ -3,8 +3,11 @@
 define('DOL_DOCUMENT_ROOT', __DIR__.'/stubs');
 function dol_include_once($path)
 {
-	$file = dirname(__DIR__, 3).$path;
-	return require_once $file;
+	// Le module testé est celui qui porte ce test (worktree compris), pas une autre copie de custom/.
+	if (strpos($path, '/mmiexchanges/') === 0) {
+		return require_once dirname(__DIR__, 2).substr($path, strlen('/mmiexchanges'));
+	}
+	return require_once dirname(__DIR__, 3).$path;
 }
 function getDolGlobalString($key, $default = '')
 {

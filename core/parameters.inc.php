@@ -14,4 +14,8 @@ $arrayofparameters = array(
 	'MMIEXCHANGES_TAB_OBJECTS'=>array('type'=>'string', 'enabled'=>1, 'default'=>'thirdparty,contact,project,propal,order,invoice'),
 	// Afficher aussi l'onglet quand mmimail est actif (mmimail porte le sien jusqu'à RM4072).
 	'MMIEXCHANGES_TAB_WITH_MMIMAIL'=>array('type'=>'yesno', 'enabled'=>1, 'default'=>0),
+	// Rattachements recalculés quand une fiche change (email, téléphone, domaine) (RM4196).
+	'MMIEXCHANGES_RELINK_ON_CHANGE'=>array('type'=>'yesno', 'enabled'=>1, 'default'=>1),
+	// Domaines grand public en plus de la liste intégrée (jamais rattachés par domaine), séparés par des virgules.
+	'MMIEXCHANGES_PUBLIC_DOMAINS'=>array('type'=>'textarea', 'enabled'=>1, 'default'=>''),
 );

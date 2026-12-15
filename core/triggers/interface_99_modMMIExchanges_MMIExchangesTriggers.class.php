@@ -29,7 +29,7 @@ class InterfaceMMIExchangesTriggers extends DolibarrTriggers
 		$this->db = $db;
 		$this->name = preg_replace('/^Interface/i', '', get_class($this));
 		$this->family = 'crm';
-		$this->description = 'MMI Exchanges triggers (envois natifs)';
+		$this->description = 'MMI Exchanges triggers (envois natifs, rattachements recalculés)';
 		// Chaîne : la constante VERSIONS n'existe qu'à partir de Dolibarr 20.
 		$this->version = 'dolibarr';
 		$this->picto = 'logo@mmiexchanges';
@@ -59,6 +59,31 @@ class InterfaceMMIExchangesTriggers extends DolibarrTriggers
 			} catch (\Throwable $e) {
 				dol_syslog('mmiexchanges '.$action.' : '.get_class($e).' '.$e->getMessage(), LOG_ERR);
 			}
+			return 0;
+		}
+
+		// Une fiche change : ses rattachements sont recalculés (RM4196). Jamais bloquant.
+		$records = array(
+			'COMPANY_CREATE' => 'societe', 'COMPANY_MODIFY' => 'societe', 'COMPANY_DELETE' => 'societe',
+			'CONTACT_CREATE' => 'socpeople', 'CONTACT_MODIFY' => 'socpeople', 'CONTACT_DELETE' => 'socpeople',
+			'USER_CREATE' => 'user', 'USER_MODIFY' => 'user', 'USER_DELETE' => 'user',
+		);
+		if (isset($records[$action]) && is_object($object) && !empty($object->id)
+			&& getDolGlobalInt('MMIEXCHANGES_RELINK_ON_CHANGE', 1)) {
+			if (!class_exists('MmiExchangeRelink')) {
+				dol_include_once('/mmiexchanges/class/mmiexchangerelink.class.php');
+			}
+			try {
+				$relink = new MmiExchangeRelink($this->db);
+				if (substr($action, -7) === '_DELETE') {
+					$relink->forgetRecord($records[$action], (int) $object->id);
+				} else {
+					$relink->relinkRecord($records[$action], (int) $object->id, MmiExchangeRelink::collectValues($records[$action], $object), (int) $user->id);
+				}
+			} catch (\Throwable $e) {
+				dol_syslog('mmiexchanges '.$action.' : '.get_class($e).' '.$e->getMessage(), LOG_ERR);
+			}
+
 			return 0;
 		}
 
