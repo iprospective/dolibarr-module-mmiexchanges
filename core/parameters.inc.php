@@ -9,6 +9,8 @@ $arrayofparameters = array(
 	'MMIEXCHANGES_GENERIC_ADDRESSES'=>array('type'=>'textarea', 'enabled'=>1, 'default'=>'noreply@*,no-reply@*,donotreply@*,mailer-daemon@*,postmaster@*'),
 	// Trace courte des envois dans l'agenda (D085) : effet dans RM4071.
 	'MMIEXCHANGES_AGENDA_TRACE'=>array('type'=>'yesno', 'enabled'=>1, 'default'=>1),
-	// Objets qui affichent l'onglet « Échanges » : effet dans RM4070.
+	// Fiches qui affichent l'onglet « Échanges » (RM4070) : thirdparty, contact, project, propal, order, invoice.
 	'MMIEXCHANGES_TAB_OBJECTS'=>array('type'=>'string', 'enabled'=>1, 'default'=>'thirdparty,contact,project,propal,order,invoice'),
+	// Afficher aussi l'onglet quand mmimail est actif (mmimail porte le sien jusqu'à RM4072).
+	'MMIEXCHANGES_TAB_WITH_MMIMAIL'=>array('type'=>'yesno', 'enabled'=>1, 'default'=>0),
 );

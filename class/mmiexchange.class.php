@@ -386,6 +386,41 @@ class MmiExchange extends CommonObject
 	}
 
 	/**
+	 * Détache à la main un échange d'un objet : seul le lien d'origine « manuel » est retiré (les liens
+	 * posés par le fournisseur, le fil ou les correspondants restent). Déclenche EXCHANGE_MODIFY.
+	 *
+	 * @param  int    $id          Échange
+	 * @param  string $elementType Type d'objet
+	 * @param  int    $fkElement   id de l'objet
+	 * @param  User   $user        Utilisateur
+	 * @return int                 1 si retiré, 0 si aucun lien manuel, <0 si erreur
+	 */
+	public function removeManualLink($id, $elementType, $fkElement, User $user)
+	{
+		$sql = 'DELETE FROM '.$this->db->prefix().'mmiexchanges_link WHERE fk_exchange = '.((int) $id)
+			." AND element_type = '".$this->db->escape($elementType)."' AND fk_element = ".((int) $fkElement)
+			." AND origin = '".$this->db->escape(self::ORIGIN_MANUAL)."'";
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			$this->error = $this->db->lasterror();
+			return -1;
+		}
+		$n = $this->db->affected_rows($resql);
+		if ($n > 0) {
+			if ($elementType === 'societe') {
+				$this->refreshMainThirdparty($id);
+			}
+			if ($this->fetch($id) > 0) {
+				$this->fetchLinks();
+				$this->fetchParticipants();
+				$this->call_trigger('EXCHANGE_MODIFY', $user);
+			}
+		}
+
+		return $n > 0 ? 1 : 0;
+	}
+
+	/**
 	 * @param  int    $id  Échange
 	 * @param  string $ref Inutilisé
 	 * @return int         1 si trouvé, 0 si absent, <0 si erreur
