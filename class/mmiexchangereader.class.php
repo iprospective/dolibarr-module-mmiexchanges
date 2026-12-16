@@ -157,21 +157,27 @@ class MmiExchangeReader
 			$where .= $hook ? '' : ' AND e.is_private = 0';
 		}
 
-		// Une seule requête : tri par fiche puis date décroissante, on garde la première ligne de chaque fiche.
-		$sql = 'SELECT l.fk_element, l.fk_exchange, l.date_exchange, l.direction, l.channel'.($readAll ? '' : ', e.is_private, e.provider, e.ext_ref');
-		$sql .= ' FROM '.$this->db->prefix().'mmiexchanges_link AS l'.$join;
-		$sql .= ' WHERE '.$where;
-		$sql .= ' ORDER BY l.fk_element, l.date_exchange DESC, l.fk_exchange DESC';
-		$sql .= $this->db->plimit(static::MAX_LIMIT * 20);
-
-		$resql = $this->db->query($sql);
-		if (!$resql) {
-			$this->error = $this->db->lasterror();
-			return array();
-		}
+		// Une requête par fiche, servie par l'index (element_type, fk_element, date_exchange) et bornée :
+		// une seule requête triée sur toutes les fiches lisait tous leurs liens (21 000 pour un gros
+		// client) et sa limite globale faisait disparaître les fiches suivantes (RM4074, mesuré sur
+		// 96 000 échanges repris). Sans droit « tout voir », on lit quelques lignes de plus pour
+		// sauter les échanges privés refusés.
+		$per = ($readAll || !$hook) ? 1 : 20;
 		$candidates = array();
-		while ($obj = $this->db->fetch_object($resql)) {
-			$candidates[] = $obj;
+		foreach ($ids as $id) {
+			$sql = 'SELECT l.fk_element, l.fk_exchange, l.date_exchange, l.direction, l.channel'.($readAll ? '' : ', e.is_private, e.provider, e.ext_ref');
+			$sql .= ' FROM '.$this->db->prefix().'mmiexchanges_link AS l'.$join;
+			$sql .= ' WHERE '.str_replace('l.fk_element IN ('.implode(',', $ids).')', 'l.fk_element = '.((int) $id), $where);
+			$sql .= ' ORDER BY l.date_exchange DESC, l.fk_exchange DESC';
+			$sql .= $this->db->plimit($per);
+			$resql = $this->db->query($sql);
+			if (!$resql) {
+				$this->error = $this->db->lasterror();
+				return array();
+			}
+			while ($obj = $this->db->fetch_object($resql)) {
+				$candidates[] = $obj;
+			}
 		}
 		$allowedPrivate = array();
 		if (!$readAll && $hook) {
