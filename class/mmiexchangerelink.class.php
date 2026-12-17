@@ -22,7 +22,9 @@
  * jamais touchés. Tout est ciblé (index fk_address, element_type/fk_element) : pas de balayage complet.
  */
 
-dol_include_once('/mmiexchanges/class/mmiexchangeaddress.class.php');
+if (!class_exists('MmiExchangeAddress')) {
+	dol_include_once('/mmiexchanges/class/mmiexchangeaddress.class.php');
+}
 
 /**
  * Recalcul des rattachements d'une fiche (tiers, contact, utilisateur).
