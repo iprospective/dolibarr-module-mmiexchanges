@@ -1,4 +1,4 @@
-# MMIExchanges — API fournisseurs et lecteurs (version 1.0)
+# MMIExchanges — API fournisseurs et lecteurs (version 1.1)
 
 API **figée** (RM4242) : les fournisseurs (mmimail, puis mmiwildx, mmibrevo, webmail RM3335…) écrivent
 **uniquement** par ces méthodes, jamais en SQL dans les tables `llx_mmiexchanges_*` ; les lecteurs (mmicrm,
@@ -25,6 +25,7 @@ Versionnage : `MmiExchange::API_VERSION`. Majeure = rupture de contrat ; mineure
 | `entity` | non | défaut : `$conf->entity` |
 | `provider` | non | module fournisseur (`mmimail`, `core`…), défaut `unknown`, 32 car. |
 | `subject` (512), `body_text`, `excerpt` (255, calculé depuis `body_text` si absent) | non | |
+| `body_truncated` (0/1, depuis 1.1) | non | le fournisseur a déjà tronqué le corps (ex. limite de collecte) : `is_truncated` = ce drapeau OU la limite de mmiexchanges |
 | `status` (16), `outcome` (32), `category` (`normal` / `auto` / `bulk`), `duration`, `fk_user` | non | |
 | `is_private`, `has_attachments` | non | 0 / 1 |
 | `thread_key` | non | clé de fil ; email : racine des en-têtes de réponse |
@@ -126,3 +127,8 @@ compris), `link` (rattacher / détacher), `admin`. Un échange `is_private = 1` 
 ou si le fournisseur l'autorise par le hook **`canReadExchanges`** (contexte `mmiexchangesreader`) :
 paramètres `user` et `exchanges` (`id => array('provider', 'ext_ref')`), le fournisseur place dans
 `$this->results['allowed']` les ids autorisés (ex. mmimail : l'utilisateur a accès à la boîte).
+
+## Historique
+
+- **1.1** (2026-12-17) : champ facultatif `body_truncated` de `record()` (demande de mmimail, RM4072). Rétrocompatible.
+- **1.0** (2026-12-17) : version initiale figée (RM4242).
