@@ -56,6 +56,23 @@ Les fournisseurs n'écrivent jamais en SQL dans ces tables : ils passent par `re
 - Le trigger du module (priorité 99) passe après celui de l'agenda (50), qui vide `$object->actionmsg` :
   le corps est alors lu dans l'événement créé.
 
+## Migration des données de mmimail (RM4243, données de RM4072)
+
+Outil lancé à la demande, `scripts/mmiexchanges_migrate_mmimail.php` (détail dans son en-tête et dans
+`class/mmiexchangesmmimailmigration.class.php`) : `--survey`, `--migrate` (simulation sans `--write`,
+`--limit`, `--after-id`, `--batch`, reprenable), `--verify`, `--rollback` (simulation sans `--write`),
+`--report=<fichier.json>`, `--with-triggers` (sans événement par défaut), `--private=location|none`.
+
+- Chaque message passe par `MmiExchange::record()` (API 1.0) : `ext_ref` = Message-ID, fournisseur
+  `mmimail`, `matched_by` reporté tel quel en origine, `thread_key` -> fil, message présent dans une boîte
+  -> `is_private`. Un Message-ID déjà connu (envoi natif, reprise d'agenda) est complété, pas dupliqué.
+- Correspondance message -> échange : `llx_mmiexchanges_migration_map` (source `mmimail`, `created`).
+- **Coordination mmimail** : `--migrate --write` ajoute `fk_exchange` (+ index) à `llx_mmimail_location`,
+  `llx_mmimail_attachment` et `llx_mmimail_rule_log`, à côté de `fk_message`, qui reste. Rien n'est
+  supprimé dans mmimail.
+- Retour arrière : supprime les échanges *créés* par la migration, remet `fk_exchange` à NULL, vide la
+  correspondance ; les échanges seulement complétés et les correspondants restent.
+
 ## Tests
 
 ```bash
@@ -66,4 +83,8 @@ php test/unit/nativemail_test.php     # sans base (envois natifs)
 php8.3 test/integration/record_test.php --host=<HTTP_HOST>   # base Dolibarr de DÉVELOPPEMENT, nettoie derrière lui
 php8.3 test/integration/tab_test.php --host=<HTTP_HOST>      # onglet : conditions, rattachement manuel
 php8.3 test/integration/nativemail_test.php --host=<HTTP_HOST> # envois natifs, trace courte (aucun email envoyé)
+php test/unit/contract_test.php       # sans base : contrat de l'API (API.md)
+php8.3 test/integration/contract_test.php --host=<HTTP_HOST> # contrat : codes retour, idempotence, ordre écriture -> événement
+php test/unit/migrate_mmimail_test.php # sans base : conversion d'un message mmimail
+php8.3 test/integration/migrate_mmimail_test.php --database=<base JETABLE> [--volume]  # migration, jamais sur la base du conf.php
 ```
