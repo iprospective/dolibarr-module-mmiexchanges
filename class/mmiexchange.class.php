@@ -44,7 +44,7 @@ class MmiExchange extends CommonObject
 	 * vérifier avec version_compare(MmiExchange::API_VERSION, '1.0', '>=') avant d'écrire.
 	 * Majeure : rupture de contrat ; mineure : ajout compatible.
 	 */
-	const API_VERSION = '1.0';
+	const API_VERSION = '1.1';
 	/** Origines des liens connues de l'API (une origine inconnue est acceptée, stockée telle quelle). */
 	const ORIGINS = array('provider', 'manuel', 'sender', 'recipient', 'domain', 'thread', 'trackid', 'ref', 'reference', 'actioncomm', 'agenda', 'rule', 'test');
 	/** Forme d'une origine : jeton de 1 à 16 caractères [a-z_] (colonne origin varchar(16)). */
@@ -282,7 +282,7 @@ class MmiExchange extends CommonObject
 
 		// Corps (seulement s'il manque)
 		if (isset($data['body_text']) && $data['body_text'] !== '') {
-			$changed = $this->saveBody($id, $data['body_text']) || $changed;
+			$changed = $this->saveBody($id, $data['body_text'], !empty($data['body_truncated'])) || $changed;
 		}
 
 		// Participants
@@ -684,14 +684,15 @@ class MmiExchange extends CommonObject
 	 * @param  string $text Corps
 	 * @return bool         Vrai si écrit (absent auparavant)
 	 */
-	private function saveBody($id, $text)
+	private function saveBody($id, $text, $alreadyTruncated = false)
 	{
 		$resql = $this->db->query('SELECT fk_exchange FROM '.$this->db->prefix().'mmiexchanges_body WHERE fk_exchange = '.((int) $id));
 		if ($resql && $this->db->num_rows($resql)) {
 			return false;
 		}
 		$max = 4000000;
-		$truncated = (strlen($text) > $max) ? 1 : 0;
+		// API 1.1 : body_truncated signale un corps déjà tronqué par le fournisseur (OU avec notre limite).
+		$truncated = (strlen($text) > $max || $alreadyTruncated) ? 1 : 0;
 		if ($truncated) {
 			$text = mb_strcut($text, 0, $max, 'UTF-8');
 		}

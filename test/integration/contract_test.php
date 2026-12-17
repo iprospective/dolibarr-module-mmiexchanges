@@ -168,6 +168,21 @@ if ($strict) {
 	echo "--  mode SQL non strict : test d'annulation sur erreur sauté\n";
 }
 
+// 7b. API 1.1 : body_truncated (corps déjà tronqué par le fournisseur)
+$t = $base; $t['ext_ref'] = '<trunc-'.$tag.'@mail.exemple.test>'; $t['body_truncated'] = 1; $t['links'] = array();
+$xt = new ContractExchange($db);
+$idt = $xt->record($t, $user);
+$created[] = $idt;
+$rt = $db->query('SELECT is_truncated FROM '.$db->prefix().'mmiexchanges_body WHERE fk_exchange = '.((int) $idt));
+$ot = $rt ? $db->fetch_object($rt) : null;
+check('API 1.1 : body_truncated=1 → is_truncated=1', $idt > 0 && $ot && (int) $ot->is_truncated === 1);
+$t2 = $base; $t2['ext_ref'] = '<notrunc-'.$tag.'@mail.exemple.test>'; $t2['links'] = array();
+$idn = (new ContractExchange($db))->record($t2, $user);
+$created[] = $idn;
+$rn = $db->query('SELECT is_truncated FROM '.$db->prefix().'mmiexchanges_body WHERE fk_exchange = '.((int) $idn));
+$on = $rn ? $db->fetch_object($rn) : null;
+check('API 1.1 : sans body_truncated, corps court → is_truncated=0', $idn > 0 && $on && (int) $on->is_truncated === 0);
+
 // 8. Nettoyage
 $ids = implode(',', array_filter(array_map('intval', $created)));
 $db->query('DELETE FROM '.$db->prefix().'mmiexchanges_link WHERE fk_exchange IN ('.$ids.')');
