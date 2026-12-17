@@ -9,6 +9,10 @@ Module Dolibarr (19 et au-delà) : tables communes des échanges avec les client
 
 Licence : GPL-3.0-or-later (voir COPYING).
 
+**API fournisseurs et lecteurs (figée, version 1.0) : [API.md](API.md).** Les fournisseurs écrivent
+uniquement par ces méthodes ; `test/unit/contract_test.php` et `test/integration/contract_test.php`
+en verrouillent le comportement.
+
 ## Contenu (V1, RM4069 : socle)
 
 - 7 tables `llx_mmiexchanges_*` : échange, corps, fil, correspondant, rattachement du correspondant

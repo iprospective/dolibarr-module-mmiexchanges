@@ -15,7 +15,9 @@
  */
 
 require_once DOL_DOCUMENT_ROOT.'/core/class/commonobject.class.php';
-dol_include_once('/mmiexchanges/class/mmiexchangeaddress.class.php');
+if (!class_exists('MmiExchangeAddress')) {
+	dol_include_once('/mmiexchanges/class/mmiexchangeaddress.class.php');
+}
 
 /**
  * Échange avec un client.
@@ -37,6 +39,28 @@ class MmiExchange extends CommonObject
 	const CATEGORIES = array('normal', 'auto', 'bulk');
 	/** Origine d'un lien posé par un utilisateur : jamais retirée par un recalcul automatique. */
 	const ORIGIN_MANUAL = 'manuel';
+	/**
+	 * Version de l'API fournisseur / lecteur documentée dans API.md (RM4242). Un fournisseur peut la
+	 * vérifier avec version_compare(MmiExchange::API_VERSION, '1.0', '>=') avant d'écrire.
+	 * Majeure : rupture de contrat ; mineure : ajout compatible.
+	 */
+	const API_VERSION = '1.0';
+	/** Origines des liens connues de l'API (une origine inconnue est acceptée, stockée telle quelle). */
+	const ORIGINS = array('provider', 'manuel', 'sender', 'recipient', 'domain', 'thread', 'trackid', 'ref', 'reference', 'actioncomm', 'agenda', 'rule', 'test');
+	/** Forme d'une origine : jeton de 1 à 16 caractères [a-z_] (colonne origin varchar(16)). */
+	const ORIGIN_PATTERN = '/^[a-z_]{1,16}$/';
+
+	/**
+	 * Une origine de lien est-elle valide ? Toute origine de la forme ORIGIN_PATTERN est acceptée,
+	 * connue (ORIGINS) ou non : les fournisseurs peuvent apporter la leur (ex. matched_by de mmimail).
+	 *
+	 * @param  string $origin Origine
+	 * @return bool
+	 */
+	public static function isValidOrigin($origin)
+	{
+		return is_string($origin) && preg_match(self::ORIGIN_PATTERN, $origin) === 1;
+	}
 
 	public $entity;
 	public $channel;
@@ -66,6 +90,8 @@ class MmiExchange extends CommonObject
 	public $participants = array();
 	/** @var array Lien ajouté par addLink(), pour EXCHANGE_LINK */
 	public $added_link = array();
+	/** @var string[] Erreurs d'écritures dérivées du dernier record() */
+	public $writeErrors = array();
 	/** @var bool Vrai si le dernier record() a créé l'échange (faux s'il l'a complété) */
 	public $created = false;
 
@@ -180,7 +206,12 @@ class MmiExchange extends CommonObject
 			if (empty($l['element_type']) || empty($l['fk_element'])) {
 				continue;
 			}
-			$links[] = array('element_type' => (string) $l['element_type'], 'fk_element' => (int) $l['fk_element'], 'origin' => !empty($l['origin']) ? (string) $l['origin'] : 'provider');
+			$origin = !empty($l['origin']) ? (string) $l['origin'] : 'provider';
+			if (!self::isValidOrigin($origin)) {
+				$error = 'Bad origin '.$origin;
+				return false;
+			}
+			$links[] = array('element_type' => (string) $l['element_type'], 'fk_element' => (int) $l['fk_element'], 'origin' => $origin);
 		}
 		$data['links'] = $links;
 
@@ -201,11 +232,22 @@ class MmiExchange extends CommonObject
 	 * @param  array $data      Données du fournisseur
 	 * @param  User  $user      Utilisateur qui enregistre
 	 * @param  int   $notrigger 1 = sans événement
-	 * @return int              id de l'échange, <0 si erreur
+	 * @return int              id de l'échange (créé, ou EXISTANT si la référence externe est déjà connue :
+	 *                           idempotence) ; -1 données invalides, -2 conflit d'insertion non résolu,
+	 *                           -3 écriture dérivée en erreur (tout est annulé)
 	 */
 	public function record(array $data, User $user, $notrigger = 0)
 	{
 		global $conf;
+
+		// Une instance peut servir à plusieurs record() de suite (fournisseur, migration) : l'état du
+		// précédent appel ne doit pas fuir dans le suivant (RM4242 : « created » restait vrai).
+		$this->created = false;
+		$this->added_link = array();
+		$this->links = array();
+		$this->participants = array();
+		$this->writeErrors = array();
+		$this->error = '';
 
 		$err = '';
 		$data = self::prepareData($data, $err);
@@ -308,6 +350,15 @@ class MmiExchange extends CommonObject
 		}
 		$this->refreshMainThirdparty($id);
 
+		// Une écriture dérivée (corps, participant, lien) en erreur annule tout : jamais d'échange à moitié
+		// écrit (RM4242). Un doublon concurrent sur un index unique n'est pas une erreur.
+		if (!empty($this->writeErrors)) {
+			$this->db->rollback();
+			$this->created = false;
+			$this->error = implode(' ; ', $this->writeErrors);
+			return -3;
+		}
+
 		$this->db->commit();
 
 		$this->fetch($id);
@@ -359,16 +410,30 @@ class MmiExchange extends CommonObject
 	 * @param  int    $fkElement   id de l'objet
 	 * @param  string $origin      Origine (manuel par défaut)
 	 * @param  User   $user        Utilisateur
-	 * @return int                 1 si ajouté, 0 si déjà présent, <0 si erreur
+	 * @return int                 1 si ajouté, 0 si déjà présent (même échange, type, objet, origine),
+	 *                             -1 échange inconnu, -2 origine invalide, -3 objet invalide, -4 erreur SQL
 	 */
 	public function addLink($id, $elementType, $fkElement, $origin, User $user)
 	{
 		if ($this->fetch($id) <= 0) {
 			return -1;
 		}
-		$origin = $origin !== '' ? $origin : self::ORIGIN_MANUAL;
+		$origin = ((string) $origin !== '') ? (string) $origin : self::ORIGIN_MANUAL;
+		if (!self::isValidOrigin($origin)) {
+			$this->error = 'Bad origin '.$origin;
+			return -2;
+		}
+		if ((int) $fkElement <= 0 || (string) $elementType === '') {
+			$this->error = 'Bad element';
+			return -3;
+		}
+		$this->writeErrors = array();
 		$dates = array($this->date_exchange, $this->direction, $this->channel);
 		$added = $this->insertLink($id, $elementType, (int) $fkElement, $origin, $dates, $user);
+		if (!empty($this->writeErrors)) {
+			$this->error = implode(' ; ', $this->writeErrors);
+			return -4;
+		}
 		if ($elementType === 'societe') {
 			$this->refreshMainThirdparty($id);
 		}
@@ -529,6 +594,25 @@ class MmiExchange extends CommonObject
 	 * @param  User  $user   Utilisateur
 	 * @return int           id, <0 si l'insertion échoue
 	 */
+	/**
+	 * Exécute une écriture dérivée de record() ; une erreur (hors doublon d'index unique, possible entre
+	 * deux processus) est notée pour annuler la transaction.
+	 *
+	 * @param  string $sql  Requête
+	 * @param  string $what Libellé pour le message d'erreur
+	 * @return bool         Vrai si une ligne a été écrite
+	 */
+	private function checkedWrite($sql, $what)
+	{
+		if ($this->db->query($sql)) {
+			return true;
+		}
+		if ($this->db->lasterrno() !== 'DB_ERROR_RECORD_ALREADY_EXISTS') {
+			$this->writeErrors[] = $what.' : '.$this->db->lasterror();
+		}
+		return false;
+	}
+
 	private function insertExchange($entity, array $data, User $user)
 	{
 		$q = function ($v, $max = 0) {
@@ -613,7 +697,7 @@ class MmiExchange extends CommonObject
 		}
 		$sql = 'INSERT INTO '.$this->db->prefix().'mmiexchanges_body (fk_exchange, body_text, is_truncated) VALUES ('.((int) $id).", '".$this->db->escape($text)."', ".$truncated.')';
 
-		return (bool) $this->db->query($sql);
+		return $this->checkedWrite($sql, 'body');
 	}
 
 	/**
@@ -631,7 +715,7 @@ class MmiExchange extends CommonObject
 		}
 		$sql = 'INSERT INTO '.$this->db->prefix().'mmiexchanges_participant (fk_exchange, fk_address, role) VALUES ('.((int) $id).', '.((int) $fkAddress).", '".$this->db->escape($role)."')";
 
-		return (bool) $this->db->query($sql);
+		return $this->checkedWrite($sql, 'participant');
 	}
 
 	/**
@@ -742,7 +826,7 @@ class MmiExchange extends CommonObject
 		$sql = 'INSERT INTO '.$this->db->prefix().'mmiexchanges_link (fk_exchange, element_type, fk_element, origin, date_exchange, direction, channel, fk_user_creat, date_creation) VALUES (';
 		$sql .= ((int) $id).", '".$this->db->escape($elementType)."', ".((int) $fkElement).", '".$this->db->escape($origin)."', '".$this->db->idate($date)."', '".$this->db->escape($direction)."', '".$this->db->escape($channel)."', ".((int) $user->id).", '".$this->db->idate(dol_now())."')";
 
-		return (bool) $this->db->query($sql);
+		return $this->checkedWrite($sql, 'link');
 	}
 
 	/**
