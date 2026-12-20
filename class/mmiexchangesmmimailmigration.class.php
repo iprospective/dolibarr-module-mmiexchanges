@@ -42,6 +42,10 @@ if (!class_exists('MmiExchange')) {
 /**
  * Migration mmimail -> mmiexchanges.
  */
+if (!class_exists('MmiExchangeTargets')) {
+	require_once __DIR__.'/mmiexchangetargets.class.php';
+}
+
 class MmiExchangesMmimailMigration
 {
 	const SOURCE = 'mmimail';
@@ -243,7 +247,8 @@ class MmiExchangesMmimailMigration
 		global $conf;
 
 		$p = $this->p();
-		$stats = array('read' => 0, 'recorded' => 0, 'created' => 0, 'merged' => 0, 'failed' => 0, 'detail_rows' => 0, 'manual_address_links' => 0, 'last_id' => (int) $afterId, 'errors' => array(), 'schema' => array());
+		$stats = array('read' => 0, 'recorded' => 0, 'created' => 0, 'merged' => 0, 'failed' => 0, 'detail_rows' => 0, 'manual_address_links' => 0,
+			'orphan_links_skipped' => 0, 'orphan_address_links_skipped' => 0, 'last_id' => (int) $afterId, 'errors' => array(), 'schema' => array());
 		if (!$this->tableExists('mmimail_message')) {
 			$stats['errors'][] = 'mmimail absent';
 			return $stats;
@@ -279,6 +284,28 @@ class MmiExchangesMmimailMigration
 				break;
 			}
 			$ctx = $this->loadContext(array_keys($rows), $entityDefault);
+			// RM4275 : un lien vers une fiche ou un document supprimé n'est pas reporté (compté)
+			$batchLinks = array();
+			foreach ($ctx as $c) {
+				foreach (($c['links'] ?? array()) as $l) {
+					$batchLinks[] = $l;
+				}
+			}
+			$existing = MmiExchangeTargets::existingKeys($this->db, $batchLinks);
+			foreach ($ctx as $cid => $c) {
+				if (empty($c['links'])) {
+					continue;
+				}
+				$keep = array();
+				foreach ($c['links'] as $l) {
+					if (isset(MmiExchangeTargets::TABLES[$l['element_type']]) && !isset($existing[$l['element_type'].':'.(int) $l['fk_element']])) {
+						$stats['orphan_links_skipped']++;
+						continue;
+					}
+					$keep[] = $l;
+				}
+				$ctx[$cid]['links'] = $keep;
+			}
 			foreach ($rows as $id => $m) {
 				$stats['read']++;
 				$last = $id;
@@ -317,7 +344,9 @@ class MmiExchangesMmimailMigration
 			}
 		}
 		if (!$this->dryRun) {
-			$stats['manual_address_links'] = $this->copyManualAddressLinks();
+			$skipped = 0;
+			$stats['manual_address_links'] = $this->copyManualAddressLinks($skipped);
+			$stats['orphan_address_links_skipped'] = $skipped;
 		}
 
 		return $stats;
@@ -380,19 +409,26 @@ class MmiExchangesMmimailMigration
 	 *
 	 * @return int Nombre de rattachements ajoutés
 	 */
-	public function copyManualAddressLinks()
+	public function copyManualAddressLinks(&$skipped = 0)
 	{
 		$p = $this->p();
 		$addr = new MmiExchangeAddress($this->db);
 		$n = 0;
+		$skipped = 0;
+		$rows = array();
 		$r = $this->db->query('SELECT a.email, al.element_type, al.fk_element, al.source FROM '.$p.'mmimail_address_link AS al INNER JOIN '.$p."mmimail_address AS a ON a.rowid = al.fk_address WHERE al.source <> 'fiche'");
 		while ($r && ($o = $this->db->fetch_object($r))) {
-			$id = $addr->resolve('email', $o->email);
-			if ($id > 0 && $addr->addRecordLink($id, $o->element_type, (int) $o->fk_element, substr((string) $o->source, 0, 16))) {
+			$rows[] = array('element_type' => $o->element_type, 'fk_element' => (int) $o->fk_element, 'email' => $o->email, 'source' => $o->source);
+		}
+		// RM4275 : pas de rattachement vers une fiche supprimée
+		$f = MmiExchangeTargets::filterExisting($this->db, $rows);
+		$skipped = count($f['dropped']);
+		foreach ($f['kept'] as $o) {
+			$id = $addr->resolve('email', $o['email']);
+			if ($id > 0 && $addr->addRecordLink($id, $o['element_type'], (int) $o['fk_element'], substr((string) $o['source'], 0, 16))) {
 				$n++;
 			}
 		}
-
 		return $n;
 	}
 
@@ -418,8 +454,16 @@ class MmiExchangesMmimailMigration
 		$sql = 'SELECT COUNT(*) AS n FROM '.$p.'mmimail_message_link AS ml INNER JOIN '.$p."mmiexchanges_migration_map AS mm ON mm.source = '".self::SOURCE."' AND mm.fk_source = ml.fk_message";
 		$sql .= ' LEFT JOIN '.$p.'mmiexchanges_link AS l ON l.fk_exchange = mm.fk_exchange AND l.element_type = ml.element_type AND l.fk_element = ml.fk_element AND l.origin = LOWER(ml.matched_by)';
 		$sql .= ' WHERE l.rowid IS NULL';
+		// RM4275 : un lien vers une cible disparue n'est volontairement pas reporté
+		$sql = str_replace('SELECT COUNT(*) AS n', 'SELECT ml.element_type, ml.fk_element', $sql);
 		$r = $this->db->query($sql);
-		$out['missing_links'] = $r ? (int) $this->db->fetch_object($r)->n : -1;
+		$miss = array();
+		while ($r && ($o = $this->db->fetch_object($r))) {
+			$miss[] = array('element_type' => $o->element_type, 'fk_element' => (int) $o->fk_element);
+		}
+		$f = MmiExchangeTargets::filterExisting($this->db, $miss);
+		$out['missing_links'] = $r ? count($f['kept']) : -1;
+		$out['orphan_links'] = count($f['dropped']);
 		foreach (self::DETAIL_TABLES as $t) {
 			if ($this->tableExists($t) && $this->columnExists($t, 'fk_exchange')) {
 				$r = $this->db->query('SELECT COUNT(*) AS n FROM '.$p.$t.' AS d INNER JOIN '.$p."mmiexchanges_migration_map AS mm ON mm.source = '".self::SOURCE."' AND mm.fk_source = d.fk_message WHERE d.fk_exchange IS NULL OR d.fk_exchange <> mm.fk_exchange");
