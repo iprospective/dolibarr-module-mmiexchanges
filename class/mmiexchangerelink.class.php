@@ -256,10 +256,11 @@ class MmiExchangeRelink
 	}
 
 	/**
-	 * Fiche supprimée : retire ses rattachements de correspondants et ses liens déduits. Les liens posés à
-	 * la main, par le fournisseur ou le fil restent (traçabilité) ; les échanges eux-mêmes restent.
+	 * Fiche ou document supprimé : retire ses rattachements de correspondants et TOUS ses liens
+	 * d'échanges, quelle que soit leur origine (RM4275 : manuel compris, la cible n'existe plus).
+	 * Les échanges eux-mêmes restent.
 	 *
-	 * @param  string $elementType societe, socpeople, user
+	 * @param  string $elementType Type (MmiExchangeTargets::TABLES)
 	 * @param  int    $fkElement   Identifiant
 	 * @return int                 Nombre d'échanges touchés
 	 */
@@ -267,23 +268,87 @@ class MmiExchangeRelink
 	{
 		$fkElement = (int) $fkElement;
 		$p = $this->db->prefix();
+		$type = "'".$this->db->escape($elementType)."'";
 		$touched = array();
-		$sql = 'SELECT DISTINCT fk_exchange FROM '.$p."mmiexchanges_link WHERE element_type = '".$this->db->escape($elementType)."' AND fk_element = ".$fkElement;
-		$sql .= " AND origin IN ('".implode("','", self::DERIVED_ORIGINS)."')";
-		$resql = $this->db->query($sql);
+		$resql = $this->db->query('SELECT DISTINCT fk_exchange FROM '.$p.'mmiexchanges_link WHERE element_type = '.$type.' AND fk_element = '.$fkElement);
 		while ($resql && ($o = $this->db->fetch_object($resql))) {
 			$touched[] = (int) $o->fk_exchange;
 		}
 		if (!$this->dryRun) {
-			$this->db->query('DELETE FROM '.$p."mmiexchanges_address_link WHERE element_type = '".$this->db->escape($elementType)."' AND fk_element = ".$fkElement);
-			$this->db->query('DELETE FROM '.$p."mmiexchanges_link WHERE element_type = '".$this->db->escape($elementType)."' AND fk_element = ".$fkElement." AND origin IN ('".implode("','", self::DERIVED_ORIGINS)."')");
-			foreach ($touched as $fkExchange) {
-				$this->refreshMainThirdparty($fkExchange);
+			$this->db->query('DELETE FROM '.$p.'mmiexchanges_address_link WHERE element_type = '.$type.' AND fk_element = '.$fkElement);
+			$this->db->query('DELETE FROM '.$p.'mmiexchanges_link WHERE element_type = '.$type.' AND fk_element = '.$fkElement);
+			if (in_array($elementType, array('societe', 'socpeople'), true)) {
+				foreach ($touched as $fkExchange) {
+					$this->refreshMainThirdparty($fkExchange);
+				}
 			}
 		}
 		$this->stats['links_removed'] += count($touched);
 
 		return count($touched);
+	}
+
+	/**
+	 * Rattrapage (RM4275) : liens d'échanges et rattachements de correspondants vers des fiches ou
+	 * documents qui n'existent plus (supprimés avant les triggers, ou en SQL direct). Essai à blanc
+	 * avec $this->dryRun.
+	 *
+	 * @param  int[] $onlyExchanges Limiter aux liens de ces échanges (vide = tous ; les rattachements de
+	 *                              correspondants ne sont alors pas traités)
+	 * @return array array('links' => n, 'address_links' => n, 'by_type' => type => n, 'exchanges' => n)
+	 */
+	public function purgeOrphans(array $onlyExchanges = array())
+	{
+		$only = array_filter(array_map('intval', $onlyExchanges));
+		if (!class_exists('MmiExchangeTargets')) {
+			require_once __DIR__.'/mmiexchangetargets.class.php';
+		}
+		$p = $this->db->prefix();
+		$out = array('links' => 0, 'address_links' => 0, 'by_type' => array(), 'exchanges' => 0);
+		$touched = array();
+		foreach (MmiExchangeTargets::TABLES as $type => $table) {
+			if (!$this->db->query('SELECT 1 FROM '.$p.$table.' LIMIT 1')) {
+				continue;		// module de la cible non installé : on ne sait pas juger
+			}
+			$cond = " WHERE x.element_type = '".$this->db->escape($type)."' AND t.rowid IS NULL";
+			$join = ' LEFT JOIN '.$p.$table.' AS t ON t.rowid = x.fk_element';
+			$ids = array();
+			$resql = $this->db->query('SELECT x.rowid, x.fk_exchange FROM '.$p.'mmiexchanges_link AS x'.$join.$cond.($only ? ' AND x.fk_exchange IN ('.implode(',', $only).')' : ''));
+			while ($resql && ($o = $this->db->fetch_object($resql))) {
+				$ids[] = (int) $o->rowid;
+				$touched[(int) $o->fk_exchange] = $type;
+			}
+			$aids = array();
+			$resql = $only ? false : $this->db->query('SELECT x.rowid FROM '.$p.'mmiexchanges_address_link AS x'.$join.$cond);
+			while ($resql && ($o = $this->db->fetch_object($resql))) {
+				$aids[] = (int) $o->rowid;
+			}
+			if ($ids || $aids) {
+				$out['by_type'][$type] = count($ids) + count($aids);
+			}
+			$out['links'] += count($ids);
+			$out['address_links'] += count($aids);
+			if (!$this->dryRun) {
+				foreach (array_chunk($ids, 1000) as $chunk) {
+					$this->db->query('DELETE FROM '.$p.'mmiexchanges_link WHERE rowid IN ('.implode(',', $chunk).')');
+				}
+				foreach (array_chunk($aids, 1000) as $chunk) {
+					$this->db->query('DELETE FROM '.$p.'mmiexchanges_address_link WHERE rowid IN ('.implode(',', $chunk).')');
+				}
+			}
+		}
+		if (!$this->dryRun) {
+			foreach ($touched as $fkExchange => $type) {
+				if ($type === 'societe' || $type === 'socpeople') {
+					$this->refreshMainThirdparty($fkExchange);
+				}
+			}
+		}
+		$out['exchanges'] = count($touched);
+		$this->stats['links_removed'] += $out['links'];
+		$this->stats['address_links_removed'] += $out['address_links'];
+
+		return $out;
 	}
 
 	/**

@@ -62,11 +62,31 @@ class InterfaceMMIExchangesTriggers extends DolibarrTriggers
 			return 0;
 		}
 
+		// Une fiche ou un document supprimé : tous ses liens d'échanges partent, quelle que soit leur
+		// origine, et quel que soit le réglage de recalcul (intégrité, RM4275). Jamais bloquant.
+		if (!class_exists('MmiExchangeTargets')) {
+			dol_include_once('/mmiexchanges/class/mmiexchangetargets.class.php');
+		}
+		$deleted = MmiExchangeTargets::typeForDeleteTrigger($action);
+		if ($deleted !== '' && is_object($object) && !empty($object->id)) {
+			if (!class_exists('MmiExchangeRelink')) {
+				dol_include_once('/mmiexchanges/class/mmiexchangerelink.class.php');
+			}
+			try {
+				$relink = new MmiExchangeRelink($this->db);
+				$relink->forgetRecord($deleted, (int) $object->id);
+			} catch (\Throwable $e) {
+				dol_syslog('mmiexchanges '.$action.' : '.get_class($e).' '.$e->getMessage(), LOG_ERR);
+			}
+
+			return 0;
+		}
+
 		// Une fiche change : ses rattachements sont recalculés (RM4196). Jamais bloquant.
 		$records = array(
-			'COMPANY_CREATE' => 'societe', 'COMPANY_MODIFY' => 'societe', 'COMPANY_DELETE' => 'societe',
-			'CONTACT_CREATE' => 'socpeople', 'CONTACT_MODIFY' => 'socpeople', 'CONTACT_DELETE' => 'socpeople',
-			'USER_CREATE' => 'user', 'USER_MODIFY' => 'user', 'USER_DELETE' => 'user',
+			'COMPANY_CREATE' => 'societe', 'COMPANY_MODIFY' => 'societe',
+			'CONTACT_CREATE' => 'socpeople', 'CONTACT_MODIFY' => 'socpeople',
+			'USER_CREATE' => 'user', 'USER_MODIFY' => 'user',
 		);
 		if (isset($records[$action]) && is_object($object) && !empty($object->id)
 			&& getDolGlobalInt('MMIEXCHANGES_RELINK_ON_CHANGE', 1)) {
@@ -75,11 +95,7 @@ class InterfaceMMIExchangesTriggers extends DolibarrTriggers
 			}
 			try {
 				$relink = new MmiExchangeRelink($this->db);
-				if (substr($action, -7) === '_DELETE') {
-					$relink->forgetRecord($records[$action], (int) $object->id);
-				} else {
-					$relink->relinkRecord($records[$action], (int) $object->id, MmiExchangeRelink::collectValues($records[$action], $object), (int) $user->id);
-				}
+				$relink->relinkRecord($records[$action], (int) $object->id, MmiExchangeRelink::collectValues($records[$action], $object), (int) $user->id);
 			} catch (\Throwable $e) {
 				dol_syslog('mmiexchanges '.$action.' : '.get_class($e).' '.$e->getMessage(), LOG_ERR);
 			}

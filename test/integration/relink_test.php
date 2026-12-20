@@ -2,7 +2,8 @@
 /* Test d'intégration du recalcul des rattachements (RM4196), sur une base Dolibarr de DÉVELOPPEMENT.
  * Réinitialise le module (extrafield des domaines), crée un tiers et un contact de test, enregistre des
  * échanges AVANT que les fiches portent les adresses, modifie les fiches et vérifie les liens recalculés
- * (email, téléphone, domaine déclaré, domaine grand public, lien manuel, suppression, script), puis
+ * (email, téléphone, domaine déclaré, domaine grand public, lien manuel, suppression de fiche et de
+ * document, script de recalcul, purge des orphelins RM4275), puis
  * supprime tout ce qu'il a créé. N'envoie rien.
  *
  * php8.3 test/integration/relink_test.php [--host=<HTTP_HOST du conf.php>] [--keep-module]
@@ -176,10 +177,53 @@ $ctc->fetch($ctcId);
 $ctc->email = $clientEmail;
 $ctc->update($ctcId, $user);
 check('email remis : lien déduit rétabli', has_link($e1, 'socpeople', $ctcId, 'sender'));
-$db->query('DELETE FROM '.$db->prefix().'mmiexchanges_link WHERE fk_exchange = '.$e1." AND origin = 'manuel'");
+check('lien manuel encore présent avant suppression', has_link($e1, 'socpeople', $ctcId, 'manuel'));
 $ctc->delete($user);
-check('contact supprimé : liens déduits retirés', count_rows('mmiexchanges_link', "element_type = 'socpeople' AND fk_element = ".$ctcId) === 0);
+check('contact supprimé : tous ses liens retirés, manuel compris (RM4275)', count_rows('mmiexchanges_link', "element_type = 'socpeople' AND fk_element = ".$ctcId) === 0);
 check('contact supprimé : échange conservé', count_rows('mmiexchanges_exchange', 'rowid = '.$e1) === 1);
+
+// 8b. Suppression d'un document → ses liens partent, toutes origines (RM4275)
+require_once DOL_DOCUMENT_ROOT.'/comm/propal/class/propal.class.php';
+$pr = new Propal($db);
+$pr->socid = $socId;
+$pr->date = dol_now();
+$pr->duree_validite = 30;
+$prId = $pr->create($user);
+check('devis de test créé', $prId > 0);
+$m->addLink($e2, 'propal', $prId, 'manuel', $user);
+$m->addLink($e2, 'propal', $prId, 'provider', $user);
+check('devis : deux liens posés', count_rows('mmiexchanges_link', "element_type = 'propal' AND fk_element = ".$prId) === 2);
+$pr->fetch($prId);
+check('devis supprimé (trigger PROPAL_DELETE)', $pr->delete($user) > 0);
+check('devis supprimé : ses liens retirés, manuel compris', count_rows('mmiexchanges_link', "element_type = 'propal' AND fk_element = ".$prId) === 0);
+check('devis supprimé : échange conservé', count_rows('mmiexchanges_exchange', 'rowid = '.$e2) === 1);
+
+// 8c. Rattrapage des orphelins : lien vers une commande qui n'existe pas (posé en SQL, comme un reliquat)
+$r = $db->query('SELECT COALESCE(MAX(rowid), 0) + 100000 AS n FROM '.$db->prefix().'commande');
+$ghost = (int) $db->fetch_object($r)->n;
+$now = "'".$db->idate(dol_now())."'";
+$db->query('INSERT INTO '.$db->prefix().'mmiexchanges_link (fk_exchange, element_type, fk_element, origin, date_exchange, direction, channel, date_creation) VALUES ('.$e2.", 'commande', ".$ghost.", 'manuel', ".$now.", 'in', 'call', ".$now.')');
+check('orphelin posé', count_rows('mmiexchanges_link', "element_type = 'commande' AND fk_element = ".$ghost) === 1);
+$purge = dirname(__DIR__, 2).'/scripts/mmiexchanges_purge_orphans.php';
+$hostOpt = (isset($opts['host']) ? ' --host='.escapeshellarg($opts['host']) : '').' --exchange='.$e2;	// ne touche que nos données
+$out = shell_exec(escapeshellcmd($php).' '.escapeshellarg($purge).$hostOpt.' 2>&1');
+check('purge, essai à blanc : orphelin compté', preg_match('/commande : [1-9]/', (string) $out) === 1);
+check('purge, essai à blanc : rien écrit', count_rows('mmiexchanges_link', "element_type = 'commande' AND fk_element = ".$ghost) === 1);
+$out = shell_exec(escapeshellcmd($php).' '.escapeshellarg($purge).' --write'.$hostOpt.' 2>&1');
+check('purge --write : orphelin retiré', count_rows('mmiexchanges_link', "element_type = 'commande' AND fk_element = ".$ghost) === 0);
+$out = shell_exec(escapeshellcmd($php).' '.escapeshellarg($purge).$hostOpt.' 2>&1');
+check('purge relancée : plus aucun orphelin', strpos((string) $out, 'liens orphelins : 0,') !== false);
+
+// 8d. Clés étrangères internes (RM4275) : posées à l'activation, suppression d'un échange en cascade
+$r = $db->query("SELECT COUNT(*) AS n FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_TYPE = 'FOREIGN KEY' AND CONSTRAINT_NAME LIKE 'fk\\_mmiexchanges\\_%'");
+check('7 clés étrangères internes posées', $r && (int) $db->fetch_object($r)->n === 7);
+$e6 = rec(6, array(array('role' => 'from', 'value' => 'cascade@'.$dom)));
+$m->addLink($e6, 'societe', $socId, 'manuel', $user);
+check('échange de test avec corps, participant et lien', count_rows('mmiexchanges_body', 'fk_exchange = '.$e6) === 1 && count_rows('mmiexchanges_participant', 'fk_exchange = '.$e6) === 1 && count_rows('mmiexchanges_link', 'fk_exchange = '.$e6) >= 1);
+$db->query('DELETE FROM '.$db->prefix().'mmiexchanges_exchange WHERE rowid = '.$e6);
+check('échange supprimé : corps, participants et liens partis en cascade', count_rows('mmiexchanges_body', 'fk_exchange = '.$e6) + count_rows('mmiexchanges_participant', 'fk_exchange = '.$e6) + count_rows('mmiexchanges_link', 'fk_exchange = '.$e6) === 0);
+$ok = $db->query('INSERT INTO '.$db->prefix().'mmiexchanges_body (fk_exchange, body_text, is_truncated) VALUES ('.($e6 + 1000000).", 'x', 0)");
+check('corps sans échange refusé', !$ok);
 
 // 9. Nettoyage
 $list = implode(',', array_map('intval', $ids));
