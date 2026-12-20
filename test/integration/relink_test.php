@@ -270,6 +270,19 @@ check('échange supprimé : corps, participants et liens partis en cascade', cou
 $ok = $db->query('INSERT INTO '.$db->prefix().'mmiexchanges_body (fk_exchange, body_text, is_truncated) VALUES ('.($e6 + 1000000).", 'x', 0)");
 check('corps sans échange refusé', !$ok);
 
+// 8f. Reprise de l'ancien extrafield (RM4300) : domaine repris, conflit et grand public rapportés
+include_once DOL_DOCUMENT_ROOT.'/core/class/extrafields.class.php';
+$ef = new ExtraFields($db);
+$ef->addExtraField('mmiexchanges_domains', 'MMIExchangesDomains', 'varchar', 200, 255, 'thirdparty', 0, 0, '', '', 1, '', 1, '', '', 0, 'mmiexchanges@mmiexchanges', '1');
+$db->query('INSERT INTO '.$db->prefix().'societe_extrafields (fk_object, mmiexchanges_domains) VALUES ('.$soc2Id.", 'mig-".$tag.".example, ".$dom.", hotmail.com') ON DUPLICATE KEY UPDATE mmiexchanges_domains = VALUES(mmiexchanges_domains)");
+$r = $db->query('SELECT COUNT(*) AS n FROM '.$db->prefix().'societe_extrafields WHERE fk_object = '.$soc2Id." AND mmiexchanges_domains LIKE 'mig-%'");
+check('extrafield recréé et rempli pour le test', $r && (int) $db->fetch_object($r)->n === 1);
+$rep = (new MmiExchangeDomain($db))->migrateFromExtrafieldRows($user, array((object) array('fk_object' => $soc2Id, 'domains' => 'mig-'.$tag.'.example, '.$dom.', hotmail.com')));
+check('reprise : domaine repris', $rep['added'] === 1 && in_array('mig-'.$tag.'.example', array_column($domApi->forThirdparty($soc2Id), 'domain'), true));
+check('reprise : conflit rapporté, pas deviné', count($rep['conflicts']) === 1 && $domApi->resolve('x@'.$dom) === $socId);
+check('reprise : grand public refusé et rapporté', count($rep['refused']) === 1);
+$ef->delete('mmiexchanges_domains', 'thirdparty');
+
 // 9. Nettoyage
 $list = implode(',', array_map('intval', $ids));
 foreach (array('link', 'participant', 'body') as $t) {

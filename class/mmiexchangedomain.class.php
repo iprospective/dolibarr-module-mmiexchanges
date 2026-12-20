@@ -476,6 +476,20 @@ class MmiExchangeDomain
 		while ($resql && ($o = $this->db->fetch_object($resql))) {
 			$rows[] = $o;
 		}
+
+		return $this->migrateFromExtrafieldRows($user, $rows);
+	}
+
+	/**
+	 * Reprise à partir de lignes (fk_object, domains) déjà lues.
+	 *
+	 * @param  User  $user Utilisateur
+	 * @param  array $rows Objets fk_object, domains
+	 * @return array       Voir migrateFromExtrafield()
+	 */
+	public function migrateFromExtrafieldRows($user, array $rows)
+	{
+		$out = array('read' => 0, 'added' => 0, 'kept' => 0, 'conflicts' => array(), 'refused' => array(), 'errors' => 0);
 		foreach ($rows as $o) {
 			foreach (preg_split('/[\s,;]+/', strtolower((string) $o->domains), -1, PREG_SPLIT_NO_EMPTY) as $raw) {
 				$out['read']++;
