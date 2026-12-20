@@ -18,4 +18,6 @@ $arrayofparameters = array(
 	'MMIEXCHANGES_RELINK_ON_CHANGE'=>array('type'=>'yesno', 'enabled'=>1, 'default'=>1),
 	// Domaines grand public en plus de la liste intégrée (jamais rattachés par domaine), séparés par des virgules.
 	'MMIEXCHANGES_PUBLIC_DOMAINS'=>array('type'=>'textarea', 'enabled'=>1, 'default'=>''),
+	// Domaines de l'entreprise (RM4300, repris de MMIMAIL_OWN_DOMAINS) : jamais déclarés pour un tiers
+	'MMIEXCHANGES_OWN_DOMAINS'=>array('type'=>'textarea', 'enabled'=>1, 'default'=>''),
 );

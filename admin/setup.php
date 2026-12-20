@@ -24,4 +24,9 @@ require_once __DIR__.'/../core/parameters.inc.php';
 dol_include_once('/mmiexchanges/class/mmiexchangesnativemail.class.php');
 MmiExchangesNativeMail::syncTraceSetting($db);
 
+// Reprise de l'ancien champ des domaines (RM4300) : ce qui n'a pas pu être repris
+if (getDolGlobalString('MMIEXCHANGES_DOMAIN_MIGRATION') !== '') {
+	setEventMessages($langs->trans('MMIExchangesDomainMigrationReport', dol_escape_htmltag(getDolGlobalString('MMIEXCHANGES_DOMAIN_MIGRATION'))), null, 'warnings');
+}
+
 require_once '../../mmicommon/admin/mmisetup_1.inc.php';

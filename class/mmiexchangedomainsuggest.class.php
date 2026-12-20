@@ -297,34 +297,31 @@ class MmiExchangeDomainSuggest
 	}
 
 	/**
-	 * « Déclarer » : ajoute le domaine aux domaines déclarés du tiers, puis recalcule ses rattachements.
+	 * « Déclarer » : déclare le domaine pour le tiers dans llx_mmiexchanges_domain (RM4300), avec
+	 * sous-domaines, puis recalcule ses rattachements.
 	 *
 	 * @param  Societe $soc    Tiers
 	 * @param  string  $domain Domaine (doit figurer parmi les propositions)
 	 * @param  User    $user   Utilisateur
-	 * @return int             Échanges rattachés (>= 0), -1 si erreur
+	 * @return int             Échanges rattachés par ce domaine (>= 0), -1 si refus ou erreur
 	 */
 	public function declare($soc, $domain, $user)
 	{
-		$domain = strtolower(trim((string) $domain));
-		if (!MmiExchangeRelink::hasDomainField($this->db)) {
-			$this->error = 'MMIExchangesNoDomainField';
+		if (!class_exists('MmiExchangeDomain')) {
+			require_once __DIR__.'/mmiexchangedomain.class.php';
+		}
+		$count = function () use ($soc) {
+			$r = $this->db->query('SELECT COUNT(*) AS n FROM '.$this->db->prefix()."mmiexchanges_link WHERE element_type = 'societe' AND fk_element = ".((int) $soc->id)." AND origin = 'domain'");
+			return $r ? (int) $this->db->fetch_object($r)->n : 0;
+		};
+		$before = $count();
+		$dom = new MmiExchangeDomain($this->db);
+		if ($dom->add($user, $domain, (int) $soc->id, true, '', true) < 0) {
+			$this->error = $dom->error;
 			return -1;
 		}
-		$soc->fetch_optionals();
-		$current = MmiExchangeRelink::parseDomains($soc->array_options['options_'.MmiExchangeRelink::DOMAIN_FIELD] ?? '', '');
-		if (!in_array($domain, $current, true)) {
-			$current[] = $domain;
-		}
-		$soc->array_options['options_'.MmiExchangeRelink::DOMAIN_FIELD] = implode(', ', $current);
-		if ($soc->insertExtraFields('', $user) < 0) {
-			$this->error = $soc->error;
-			return -1;
-		}
-		$relink = new MmiExchangeRelink($this->db);
-		$relink->relinkRecord('societe', (int) $soc->id, MmiExchangeRelink::collectValues('societe', $soc), (int) $user->id);
 
-		return (int) $relink->stats['links_added'];
+		return max(0, $count() - $before);
 	}
 
 	/**

@@ -20,6 +20,7 @@ dol_include_once('/mmiexchanges/class/mmiexchange.class.php');
 dol_include_once('/mmiexchanges/class/mmiexchangereader.class.php');
 dol_include_once('/mmiexchanges/class/mmiexchangestab.class.php');
 dol_include_once('/mmiexchanges/class/mmiexchangedomainsuggest.class.php');
+dol_include_once('/mmiexchanges/class/mmiexchangedomain.class.php');
 
 /** @var DoliDB $db */
 /** @var Translate $langs */
@@ -86,8 +87,30 @@ if (($action === 'attach' || $action === 'detach') && $canLink) {
 	exit;
 }
 
+// ── Domaines déclarés (RM4300) : ajouter / retirer / sous-domaines ────────────
+$canDeclare = $element === 'societe' && $user->hasRight('societe', 'creer');
+if (in_array($action, array('adddomain', 'removedomain', 'subdomains'), true) && $canDeclare) {
+	$dom = new MmiExchangeDomain($db);
+	if ($action === 'adddomain') {
+		$r = $dom->add($user, GETPOST('domain', 'alphanohtml'), (int) $object->id, GETPOSTINT('with_subdomains') ? true : false, '', true);
+		setEventMessages($r > 0 ? $langs->trans('MMIExchangesDomainAdded', $dom->domain ?: GETPOST('domain', 'alphanohtml')) : $dom->error, null, $r > 0 ? 'mesgs' : 'errors');
+	} else {
+		$fkDomain = GETPOSTINT('fk_domain');
+		$own = array_column($dom->forThirdparty((int) $object->id), null, 'id');
+		if (!isset($own[$fkDomain])) {
+			setEventMessages($langs->trans('MMIExchangesDomainNotOwned'), null, 'errors');
+		} elseif ($action === 'removedomain') {
+			$r = $dom->remove($fkDomain, $user, true);
+			setEventMessages($r > 0 ? $langs->trans('MMIExchangesDomainRemoved', $own[$fkDomain]['domain']) : $dom->error, null, $r > 0 ? 'mesgs' : 'errors');
+		} else {
+			$dom->update($fkDomain, $user, empty($own[$fkDomain]['with_subdomains']), null, true);
+		}
+	}
+	header('Location: '.$_SERVER['PHP_SELF'].'?objecttype='.urlencode($element).'&id='.$id);
+	exit;
+}
+
 // ── Domaines proposés pour un tiers (RM4295) : déclarer / ignorer ─────────────
-$canDeclare = $element === 'societe' && $user->hasRight('societe', 'creer') && MmiExchangeRelink::hasDomainField($db);
 if (($action === 'declaredomain' || $action === 'rejectdomain') && $canDeclare) {
 	$domain = strtolower(trim(GETPOST('domain', 'alphanohtml')));
 	$suggest = new MmiExchangeDomainSuggest($db);
@@ -169,7 +192,33 @@ print $langs->trans('DateEnd').' '.$form->selectDate($dateTo ?: -1, 'date_to', 0
 print '<input type="submit" class="button small" value="'.$langs->trans('Search').'">';
 print '</form><br>';
 
-// Domaines proposés (RM4295) : première page seulement, sans filtre
+// Domaines déclarés (RM4300), puis domaines proposés (RM4295) : première page seulement
+if ($element === 'societe' && $page === 0) {
+	$declared = (new MmiExchangeDomain($db))->forThirdparty((int) $object->id);
+	if ($declared || $canDeclare) {
+		print '<div class="mmiexchanges-domains"><table class="noborder centpercent"><tr class="liste_titre"><th colspan="3">'
+			.$form->textwithpicto($langs->trans('MMIExchangesDomainsTitle'), $langs->trans('MMIExchangesDomainsHelp')).'</th></tr>';
+		foreach ($declared as $dd) {
+			print '<tr class="oddeven"><td><span class="fas fa-at pictofixedwidth opacitymedium"></span><strong>'.dol_escape_htmltag($dd['domain']).'</strong></td>';
+			print '<td class="opacitymedium">'.$langs->trans($dd['with_subdomains'] ? 'MMIExchangesDomainWithSub' : 'MMIExchangesDomainWithoutSub').'</td><td class="right nowraponall">';
+			if ($canDeclare) {
+				foreach (array('subdomains' => array($dd['with_subdomains'] ? 'MMIExchangesDomainSubOff' : 'MMIExchangesDomainSubOn', 'button small button-cancel'), 'removedomain' => array('MMIExchangesDomainRemove', 'button small button-cancel')) as $act => $btn) {
+					print '<form method="POST" action="'.$baseUrl.'" class="inline-block"><input type="hidden" name="token" value="'.newToken().'">';
+					print '<input type="hidden" name="action" value="'.$act.'"><input type="hidden" name="fk_domain" value="'.$dd['id'].'">';
+					print '<input type="submit" class="'.$btn[1].'" value="'.dol_escape_htmltag($langs->trans($btn[0])).'"></form> ';
+				}
+			}
+			print '</td></tr>';
+		}
+		if ($canDeclare) {
+			print '<tr class="oddeven"><td colspan="3"><form method="POST" action="'.$baseUrl.'"><input type="hidden" name="token" value="'.newToken().'"><input type="hidden" name="action" value="adddomain">';
+			print '<input type="text" name="domain" class="flat minwidth200" placeholder="'.dol_escape_htmltag($langs->trans('MMIExchangesDomainPlaceholder')).'"> ';
+			print '<label><input type="checkbox" name="with_subdomains" value="1" checked> '.$langs->trans('MMIExchangesDomainWithSub').'</label> ';
+			print '<input type="submit" class="button small" value="'.dol_escape_htmltag($langs->trans('Add')).'"></form></td></tr>';
+		}
+		print '</table></div><br>';
+	}
+}
 if ($canDeclare && $page === 0) {
 	$suggestions = (new MmiExchangeDomainSuggest($db))->suggestFor($object, 5);
 	if ($suggestions) {
