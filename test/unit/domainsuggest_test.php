@@ -11,12 +11,14 @@ check('nom : accents, ponctuation, « & » et « Cie »', $S::nameTokens('Étaie
 check('domaine : libellé', $S::domainLabel('dupont-piscines.fr') === 'dupont-piscines');
 check('domaine : sous-domaine technique ignoré', $S::domainLabel('mail.dupont.fr') === 'dupont');
 check('domaine : co.uk', $S::domainLabel('www.dupont.co.uk') === 'dupont');
+check('domaine : zone .nom.fr', $S::domainLabel('lheureux.nom.fr') === 'lheureux');
 
 $ok = array(
 	array('Dupont', 'dupont.fr', 1.0),
 	array('Piscines Dupont SARL', 'dupont-piscines.fr', 0.95),
 	array('Dupont Piscines', 'dupontpiscines.com', 1.0),
 	array('Dupont Piscines Sud', 'dupontpiscines.fr', 0.9),
+	array('Marescot Luc', 'marescot.eu', 0.95),
 	array('Bâtiment Travaux Publics Rhône', 'btpr.fr', 0.85),
 	array('Aquaconcept', 'aqua-concept.fr', 1.0),
 	array('Piscinelle', 'piscinel.fr', 0.8),
@@ -33,6 +35,9 @@ $ko = array(
 	array('SARL', 'sarl.fr'),					// nom vide après nettoyage
 	array('Martin', 'martinique-voyages.fr'),
 	array('Bleu', 'bleu.fr.x'),
+	array('Fabre Jean Marc', 'fabre.la'),			// nom de famille seul d'un particulier
+	array('nom prénom', 'lheureux.nom.fr'),		// zone .nom.fr
+	array('Piscines Dupont', 'dupont.fr'),			// un mot sur deux
 );
 foreach ($ko as $c) {
 	$s = $S::score($c[0], $c[1]);

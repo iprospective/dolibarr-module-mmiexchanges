@@ -45,7 +45,8 @@ class MmiExchangeDomainSuggest
 		'equipement', 'equipements', 'materiaux', 'location', 'nettoyage', 'entretien', 'pro', 'expert', 'experts');
 
 	/** Libellés de premier niveau qui ne sont pas le nom (www.dupont.fr, mail.dupont.co.uk) */
-	const IGNORED_LABELS = array('www', 'mail', 'mx', 'smtp', 'email', 'contact', 'co', 'com', 'org', 'net', 'gouv');
+	const IGNORED_LABELS = array('www', 'mail', 'mx', 'smtp', 'email', 'contact', 'co', 'com', 'org', 'net', 'gouv',
+		'nom', 'asso', 'presse', 'tm', 'perso');		// zones de second niveau françaises (lheureux.nom.fr)
 
 	/** @var DoliDB */
 	public $db;
@@ -136,7 +137,10 @@ class MmiExchangeDomainSuggest
 		$significant = array_values(array_filter($domTokens, function ($t) {
 			return strlen($t) >= 3;
 		}));
-		if ($significant && !array_diff($significant, $tokens)) {
+		// Un seul mot doit couvrir au moins 60 % du nom (sinon : un mot d'un nom composé, typiquement
+		// le nom de famille d'un particulier — fabre.la pour « Fabre Jean Marc »)
+		$coverage = strlen(implode('', $significant)) / max(1, strlen($compactName));
+		if ($significant && !array_diff($significant, $tokens) && (count($significant) >= 2 || $coverage >= 0.6)) {
 			return 0.95;
 		}
 		if (count($tokens) >= 2 && !array_diff($tokens, $domTokens)) {
@@ -145,7 +149,7 @@ class MmiExchangeDomainSuggest
 		// L'un contient l'autre (dupontpiscines.fr ↔ Dupont Piscines Sud), sur au moins 5 caractères
 		$short = strlen($compactDom) <= strlen($compactName) ? $compactDom : $compactName;
 		$long = $short === $compactDom ? $compactName : $compactDom;
-		if (strlen($short) >= 5 && strpos($long, $short) !== false && strlen($short) / strlen($long) >= 0.5) {
+		if (strlen($short) >= 5 && strpos($long, $short) !== false && strlen($short) / strlen($long) >= 0.6) {
 			return 0.9;
 		}
 		// Sigle (« Bâtiment Travaux Publics Rhône » → btpr.fr)
