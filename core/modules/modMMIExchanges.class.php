@@ -122,10 +122,32 @@ class modMMIExchanges extends DolibarrModules
 			}
 		}
 
-		// Domaines déclarés d'un tiers (RM4196) : rattachement par domaine des correspondants sans fiche.
-		include_once DOL_DOCUMENT_ROOT.'/core/class/extrafields.class.php';
-		$extrafields = new ExtraFields($this->db);
-		$extrafields->addExtraField('mmiexchanges_domains', 'MMIExchangesDomains', 'varchar', 200, 255, 'thirdparty', 0, 0, '', '', 1, '', 1, 'MMIExchangesDomainsHelp', '', 0, 'mmiexchanges@mmiexchanges', 'isModEnabled("mmiexchanges")');
+		// Domaines de l'entreprise : repris de mmimail une fois (RM4300, une seule valeur)
+		global $user;
+		include_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
+		if (getDolGlobalString('MMIEXCHANGES_OWN_DOMAINS') === '' && getDolGlobalString('MMIMAIL_OWN_DOMAINS') !== '') {
+			dolibarr_set_const($this->db, 'MMIEXCHANGES_OWN_DOMAINS', getDolGlobalString('MMIMAIL_OWN_DOMAINS'), 'chaine', 0, '', $GLOBALS['conf']->entity);
+		}
+
+		// Domaines déclarés d'un tiers : table llx_mmiexchanges_domain (RM4300). L'ancien extrafield
+		// mmiexchanges_domains (RM4196) est repris puis supprimé ; les conflits sont gardés dans
+		// MMIEXCHANGES_DOMAIN_MIGRATION (affichés dans la configuration), jamais devinés.
+		if (!class_exists('MmiExchangeDomain')) {
+			require_once __DIR__.'/../../class/mmiexchangedomain.class.php';
+		}
+		if (MmiExchangeRelink::hasDomainField($this->db) && is_object($user)) {
+			$dom = new MmiExchangeDomain($this->db);
+			$report = $dom->migrateFromExtrafield($user);
+			dol_syslog('mmiexchanges : reprise des domaines '.json_encode($report), LOG_NOTICE);
+			if ($report['errors'] === 0) {
+				if ($report['conflicts'] || $report['refused']) {
+					dolibarr_set_const($this->db, 'MMIEXCHANGES_DOMAIN_MIGRATION', implode(' ; ', array_merge($report['conflicts'], $report['refused'])), 'chaine', 0, '', $GLOBALS['conf']->entity);
+				}
+				include_once DOL_DOCUMENT_ROOT.'/core/class/extrafields.class.php';
+				$extrafields = new ExtraFields($this->db);
+				$extrafields->delete('mmiexchanges_domains', 'thirdparty');
+			}
+		}
 
 		$this->remove($options);
 

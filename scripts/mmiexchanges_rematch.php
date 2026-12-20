@@ -70,14 +70,9 @@ foreach ($types as $type) {
 		exit(2);
 	}
 	list($table, $cols, $entityKey) = $tables[$type];
+	// Les domaines d'un tiers sont lus dans llx_mmiexchanges_domain par le recalcul lui-même (RM4300)
 	$sql = 'SELECT t.rowid, '.preg_replace('/(\w+)/', 't.$1', $cols);
-	if ($type === 'societe' && MmiExchangeRelink::hasDomainField($db)) {
-		$sql .= ', ef.'.MmiExchangeRelink::DOMAIN_FIELD.' AS domains';
-	}
 	$sql .= ' FROM '.$db->prefix().$table.' AS t';
-	if ($type === 'societe' && MmiExchangeRelink::hasDomainField($db)) {
-		$sql .= ' LEFT JOIN '.$db->prefix().'societe_extrafields AS ef ON ef.fk_object = t.rowid';
-	}
 	$sql .= ' WHERE t.entity IN ('.getEntity($entityKey).') AND t.rowid > '.$fromId.' ORDER BY t.rowid';
 	if ($limit > 0) {
 		$sql .= $db->plimit($limit, 0);
@@ -94,9 +89,6 @@ foreach ($types as $type) {
 		$obj->array_options = array();
 		if ($type === 'socpeople') {
 			$obj->phone_pro = $row->phone;
-		}
-		if (!empty($row->domains)) {
-			$obj->array_options['options_'.MmiExchangeRelink::DOMAIN_FIELD] = $row->domains;
 		}
 		$r = $relink->relinkRecord($type, (int) $row->rowid, MmiExchangeRelink::collectValues($type, $obj), 0);
 		if ($r < 0) {

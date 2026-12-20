@@ -27,7 +27,7 @@ $soc = (object) array('email' => 'contact@exemple.fr', 'phone' => '0451680674', 
 $v = $R::collectValues('societe', $soc);
 check('tiers : email', $v['email'] === array('contact@exemple.fr'));
 check('tiers : téléphone', $v['phone'] === array('+33451680674'));
-check('tiers : domaines déclarés (grand public écarté)', $v['domain'] === array('exemple.fr'));
+check('tiers : plus de domaines lus dans l\'extrafield (table llx_mmiexchanges_domain, RM4300)', $v['domain'] === array());
 
 $u = (object) array('email' => 'moi@exemple.fr', 'office_phone' => '04 51 68 06 74', 'user_mobile' => '04 51 68 06 74', 'personal_mobile' => '');
 $v = $R::collectValues('user', $u);

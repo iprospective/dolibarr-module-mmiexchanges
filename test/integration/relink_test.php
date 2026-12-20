@@ -88,7 +88,11 @@ if (!class_exists('MmiExchangeRelink')) {
 if (!class_exists('MmiExchangeReader')) {
 	dol_include_once('/mmiexchanges/class/mmiexchangereader.class.php');
 }
-check('extrafield des domaines du tiers', MmiExchangeRelink::hasDomainField($db));
+if (!class_exists('MmiExchangeDomain')) {
+	dol_include_once('/mmiexchanges/class/mmiexchangedomain.class.php');
+}
+check('extrafield des domaines repris puis supprimé (RM4300)', !MmiExchangeRelink::hasDomainField($db));
+check('table des domaines déclarés', (bool) $db->query('SELECT 1 FROM '.$db->prefix().'mmiexchanges_domain LIMIT 1'));
 $r = $db->query("SHOW INDEX FROM ".$db->prefix()."mmiexchanges_address WHERE Key_name = 'idx_mmiexchanges_address_domain'");
 check('index (genre, domaine) des correspondants', $r && $db->num_rows($r) === 2);
 
@@ -151,12 +155,21 @@ check('téléphone ajouté : lien déduit tiers ← appelant', has_link($e2, 'so
 // 6. Domaine déclaré sur le tiers → rattachement « domain » des correspondants sans fiche
 $e3 = rec(3, array(array('role' => 'from', 'value' => 'inconnu@'.$dom)));
 $e5 = rec(5, array(array('role' => 'from', 'value' => $tag.'@gmail.com')));
-$soc->fetch($socId);
-$soc->fetch_optionals();
-$soc->array_options['options_mmiexchanges_domains'] = $dom.', gmail.com';
-check('domaines déclarés enregistrés', $soc->update($socId, $user) > 0);
+$domApi = new MmiExchangeDomain($db);
+$fkDom = $domApi->add($user, 'https://www.'.$dom.'/contact', $socId, true);
+check('domaine déclaré (saisie normalisée)', $fkDom > 0 && $domApi->domain === $dom);
 check('domaine déclaré : lien « domain »', has_link($e3, 'societe', $socId, 'domain'));
-check('domaine grand public déclaré : ignoré', !has_link($e5, 'societe', $socId, 'domain'));
+check('domaine grand public refusé', $domApi->add($user, 'gmail.com', $socId) === -1 && $domApi->errorCode === 'public' && !has_link($e5, 'societe', $socId, 'domain'));
+$conf->global->MMIEXCHANGES_OWN_DOMAINS = 'own-'.$dom;
+check('domaine de l\'entreprise refusé', $domApi->add($user, 'x@own-'.$dom, $socId) === -1 && $domApi->errorCode === 'own');
+$conf->global->MMIEXCHANGES_OWN_DOMAINS = '';
+check('même domaine pour le même tiers : identifiant existant', $domApi->add($user, $dom, $socId) === $fkDom);
+$soc2 = new Societe($db);
+$soc2->name = 'TEST bis '.$tag;
+$soc2Id = $soc2->create($user);
+check('même domaine pour un autre tiers : refusé', $domApi->add($user, $dom, $soc2Id) === -1 && $domApi->errorCode === 'taken');
+check('résolution d\'une adresse', $domApi->resolve('qui@mail.'.$dom) === $socId);
+check('domaines du tiers', array_column($domApi->forThirdparty($socId), 'domain') === array($dom));
 $e4 = rec(4, array(array('role' => 'from', 'value' => 'autre@sub.'.$dom)));
 check('enregistrement après déclaration : sous-domaine rattaché', has_link($e4, 'societe', $socId, 'domain'));
 
@@ -232,7 +245,15 @@ $n = $sg->declare($soc, $guess, $user);
 check('déclarer : échanges rattachés ('.$n.')', $n >= 1 && has_link($e7, 'societe', $socId, 'domain'));
 $soc->fetch($socId);
 $soc->fetch_optionals();
-check('déclarer : domaine ajouté aux domaines du tiers', in_array($guess, MmiExchangeRelink::parseDomains($soc->array_options['options_mmiexchanges_domains'], ''), true));
+check('déclarer : domaine ajouté aux domaines déclarés (table)', in_array($guess, array_column($domApi->forThirdparty($socId), 'domain'), true));
+// Exact seulement, puis retrait : les liens « domain » suivent
+$rowG = array_column($domApi->forThirdparty($socId), null, 'domain')[$guess];
+$eSub = rec(9, array(array('role' => 'from', 'value' => 'x@sub.'.$guess)));
+check('sous-domaine rattaché (avec sous-domaines)', has_link($eSub, 'societe', $socId, 'domain'));
+$domApi->update($rowG['id'], $user, false);
+check('domaine exact seulement : sous-domaine détaché', !has_link($eSub, 'societe', $socId, 'domain') && has_link($e7, 'societe', $socId, 'domain'));
+check('retrait', $domApi->remove($rowG['id'], $user) === 1 && !has_link($e7, 'societe', $socId, 'domain'));
+$domApi->add($user, $guess, $socId);
 check('déclaré : plus proposé', !in_array($guess, array_column($sg->suggestFor($soc, 10), 'domain'), true));
 check('ignorer', $sg->reject($socId, $guess2, $user) === 1 && $sg->reject($socId, $guess2, $user) === 0);
 check('ignoré : plus proposé pour ce tiers', !in_array($guess2, array_column($sg->suggestFor($soc, 10), 'domain'), true));
@@ -240,7 +261,7 @@ check('ignoré : aucun lien posé', !has_link($e8, 'societe', $socId, 'domain'))
 
 // 8d. Clés étrangères internes (RM4275) : posées à l'activation, suppression d'un échange en cascade
 $r = $db->query("SELECT COUNT(*) AS n FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_TYPE = 'FOREIGN KEY' AND CONSTRAINT_NAME LIKE 'fk\\_mmiexchanges\\_%'");
-check('8 clés étrangères posées (7 internes + refus → tiers)', $r && (int) $db->fetch_object($r)->n === 8);
+check('9 clés étrangères posées (7 internes + refus et domaines → tiers)', $r && (int) $db->fetch_object($r)->n === 9);
 $e6 = rec(6, array(array('role' => 'from', 'value' => 'cascade@'.$dom)));
 $m->addLink($e6, 'societe', $socId, 'manuel', $user);
 check('échange de test avec corps, participant et lien', count_rows('mmiexchanges_body', 'fk_exchange = '.$e6) === 1 && count_rows('mmiexchanges_participant', 'fk_exchange = '.$e6) === 1 && count_rows('mmiexchanges_link', 'fk_exchange = '.$e6) >= 1);
@@ -248,6 +269,19 @@ $db->query('DELETE FROM '.$db->prefix().'mmiexchanges_exchange WHERE rowid = '.$
 check('échange supprimé : corps, participants et liens partis en cascade', count_rows('mmiexchanges_body', 'fk_exchange = '.$e6) + count_rows('mmiexchanges_participant', 'fk_exchange = '.$e6) + count_rows('mmiexchanges_link', 'fk_exchange = '.$e6) === 0);
 $ok = $db->query('INSERT INTO '.$db->prefix().'mmiexchanges_body (fk_exchange, body_text, is_truncated) VALUES ('.($e6 + 1000000).", 'x', 0)");
 check('corps sans échange refusé', !$ok);
+
+// 8f. Reprise de l'ancien extrafield (RM4300) : domaine repris, conflit et grand public rapportés
+include_once DOL_DOCUMENT_ROOT.'/core/class/extrafields.class.php';
+$ef = new ExtraFields($db);
+$ef->addExtraField('mmiexchanges_domains', 'MMIExchangesDomains', 'varchar', 200, 255, 'thirdparty', 0, 0, '', '', 1, '', 1, '', '', 0, 'mmiexchanges@mmiexchanges', '1');
+$db->query('INSERT INTO '.$db->prefix().'societe_extrafields (fk_object, mmiexchanges_domains) VALUES ('.$soc2Id.", 'mig-".$tag.".example, ".$dom.", hotmail.com') ON DUPLICATE KEY UPDATE mmiexchanges_domains = VALUES(mmiexchanges_domains)");
+$r = $db->query('SELECT COUNT(*) AS n FROM '.$db->prefix().'societe_extrafields WHERE fk_object = '.$soc2Id." AND mmiexchanges_domains LIKE 'mig-%'");
+check('extrafield recréé et rempli pour le test', $r && (int) $db->fetch_object($r)->n === 1);
+$rep = (new MmiExchangeDomain($db))->migrateFromExtrafieldRows($user, array((object) array('fk_object' => $soc2Id, 'domains' => 'mig-'.$tag.'.example, '.$dom.', hotmail.com')));
+check('reprise : domaine repris', $rep['added'] === 1 && in_array('mig-'.$tag.'.example', array_column($domApi->forThirdparty($soc2Id), 'domain'), true));
+check('reprise : conflit rapporté, pas deviné', count($rep['conflicts']) === 1 && $domApi->resolve('x@'.$dom) === $socId);
+check('reprise : grand public refusé et rapporté', count($rep['refused']) === 1);
+$ef->delete('mmiexchanges_domains', 'thirdparty');
 
 // 9. Nettoyage
 $list = implode(',', array_map('intval', $ids));
@@ -259,6 +293,8 @@ $addrWhere = "(value LIKE '%".$db->escape($tag)."%' OR value IN ('moi@exemple.te
 $db->query('DELETE FROM '.$db->prefix().'mmiexchanges_address_link WHERE fk_address IN (SELECT rowid FROM (SELECT rowid FROM '.$db->prefix().'mmiexchanges_address WHERE '.$addrWhere.') AS t)');
 $db->query('DELETE FROM '.$db->prefix().'mmiexchanges_address WHERE '.$addrWhere);
 $soc->delete($socId, $user);
+$soc2->delete($soc2Id, $user);
+check('nettoyage : déclarations parties avec le tiers (cascade)', count_rows('mmiexchanges_domain', 'fk_soc IN ('.$socId.', '.$soc2Id.')') === 0);
 check('nettoyage : plus aucune trace', count_rows('mmiexchanges_exchange', 'rowid IN ('.$list.')') === 0 && count_rows('mmiexchanges_address', $addrWhere) === 0
 	&& count_rows('societe', 'rowid = '.$socId) === 0 && count_rows('mmiexchanges_domain_reject', 'fk_soc = '.$socId) === 0);
 if (!$wasActive && !isset($opts['keep-module'])) {

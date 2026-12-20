@@ -44,8 +44,6 @@ MMIExchanges_category_bulk = Bulk
 MMIExchangesTraceNote = Email content in the Exchanges tab (exchange #%s).
 
 # Relinking (RM4196)
-MMIExchangesDomains = Email domains (exchanges)
-MMIExchangesDomainsHelp = Email domains of this third party, comma separated (e.g. example.com). Exchanges with an unknown address at these domains (subdomains included) are linked to the third party. Public domains (gmail.com…) are ignored.
 MMIEXCHANGES_RELINK_ON_CHANGE = Recompute exchange links when a third party, contact or user changes (email, phone, domain)
 MMIEXCHANGES_PUBLIC_DOMAINS = Public email domains in addition to the built-in list (never linked by domain), comma separated
 
@@ -59,3 +57,23 @@ MMIExchangesDomainDeclared = Domain %s declared: %s exchange link(s) added
 MMIExchangesDomainRejected = Domain %s ignored for this thirdparty
 MMIExchangesDomainNotProposed = This domain is not suggested for this thirdparty
 MMIExchangesNoDomainField = Thirdparty domain field missing: reactivate the module
+
+# RM4300 — declared domains
+MMIEXCHANGES_OWN_DOMAINS = Company domains (never declared for a thirdparty, subdomains included)
+MMIExchangesDomainsTitle = Declared domains
+MMIExchangesDomainsHelp = Emails from unknown addresses at these domains are linked to this thirdparty (native sendings, agenda, mmimail). A domain belongs to a single thirdparty.
+MMIExchangesDomainWithSub = subdomains included
+MMIExchangesDomainWithoutSub = exact domain only
+MMIExchangesDomainSubOn = Include subdomains
+MMIExchangesDomainSubOff = Exact domain only
+MMIExchangesDomainRemove = Remove
+MMIExchangesDomainPlaceholder = example.com, an address or a website
+MMIExchangesDomainAdded = Domain %s declared
+MMIExchangesDomainRemoved = Domain %s removed
+MMIExchangesDomainNotOwned = This domain is not declared for this thirdparty
+MMIExchangesDomainInvalid = Unusable domain: %s
+MMIExchangesDomainNoThirdparty = Missing thirdparty
+MMIExchangesDomainOwn = %s is a company domain: it cannot be declared for a thirdparty
+MMIExchangesDomainPublic = %s is a public mail provider: linking it to a thirdparty would give it every message of that provider
+MMIExchangesDomainTaken = %s is already declared for another thirdparty
+MMIExchangesDomainMigrationReport = Domains of the former thirdparty field not migrated (conflicts or refusals): %s

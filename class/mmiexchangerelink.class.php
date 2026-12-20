@@ -81,8 +81,38 @@ class MmiExchangeRelink
 			$extra = function_exists('getDolGlobalString') ? getDolGlobalString('MMIEXCHANGES_PUBLIC_DOMAINS') : '';
 		}
 		$list = array_merge(self::PUBLIC_DOMAINS, array_filter(array_map('trim', explode(',', strtolower((string) $extra)))));
+		if (in_array($domain, $list, true)) {
+			return true;
+		}
 
-		return in_array($domain, $list, true);
+		// Dictionnaire modifiable de mmimail (RM4272), lu tant qu'il existe (RM4300)
+		return isset(self::publicDictionary()[$domain]);
+	}
+
+	/**
+	 * Domaines du dictionnaire llx_c_mmimail_public_domain (actifs), une fois par requête ; vide sans base
+	 * ou sans dictionnaire.
+	 *
+	 * @return array domaine => true
+	 */
+	public static function publicDictionary()
+	{
+		static $dict = null;
+		if ($dict === null) {
+			$dict = array();
+			$db = isset($GLOBALS['db']) && is_object($GLOBALS['db']) && method_exists($GLOBALS['db'], 'query') ? $GLOBALS['db'] : null;
+			if ($db && method_exists($db, 'DDLListTables')) {
+				$t = $db->DDLListTables($db->database_name, $db->prefix().'c_mmimail_public_domain');
+				if (is_array($t) && in_array($db->prefix().'c_mmimail_public_domain', $t, true)) {
+					$resql = $db->query('SELECT LOWER(code) AS d FROM '.$db->prefix().'c_mmimail_public_domain WHERE active = 1');
+					while ($resql && ($o = $db->fetch_object($resql))) {
+						$dict[trim($o->d)] = true;
+					}
+				}
+			}
+		}
+
+		return $dict;
 	}
 
 	/**
@@ -148,10 +178,8 @@ class MmiExchangeRelink
 				$phones[] = $object->$prop;
 			}
 		}
+		// Domaines d'un tiers : table llx_mmiexchanges_domain, lue par declaredDomains() (RM4300)
 		$domains = array();
-		if ($elementType === 'societe' && !empty($object->array_options['options_'.self::DOMAIN_FIELD])) {
-			$domains = self::parseDomains($object->array_options['options_'.self::DOMAIN_FIELD]);
-		}
 
 		$norm = array('email' => array(), 'phone' => array(), 'domain' => $domains);
 		foreach (array('email' => $emails, 'phone' => $phones) as $kind => $values) {
@@ -409,27 +437,31 @@ class MmiExchangeRelink
 	}
 
 	/**
-	 * Domaines déclarés d'un tiers : extrafield mmiexchanges_domains, plus — si mmimail est installé —
-	 * ses déclarations (table llx_mmimail_domain, lue sans écrire), pour ne pas déclarer deux fois.
+	 * Domaines déclarés d'un tiers : table llx_mmiexchanges_domain (RM4300), plus — tant qu'elle existe,
+	 * jusqu'à sa migration par mmimail (RM4072) — la table llx_mmimail_domain, lue sans écrire.
 	 *
-	 * @param  int      $fkSoc   Tiers
-	 * @param  string[] $fromField Domaines de l'extrafield (déjà normalisés)
-	 * @return array             domaine => avec sous-domaines (bool)
+	 * @param  int      $fkSoc     Tiers
+	 * @param  string[] $fromField Domaines en plus (déjà normalisés), avec sous-domaines
+	 * @return array               domaine => avec sous-domaines (bool)
 	 */
-	private function declaredDomains($fkSoc, array $fromField)
+	private function declaredDomains($fkSoc, array $fromField = array())
 	{
 		$out = array();
 		foreach ($fromField as $d) {
 			$out[$d] = true;
 		}
-		$resql = false;
+		$p = $this->db->prefix();
+		$sources = array('mmiexchanges_domain');
 		if (self::hasMmimailDomains($this->db)) {
-			$resql = $this->db->query('SELECT domain, with_subdomains FROM '.$this->db->prefix().'mmimail_domain WHERE fk_soc = '.((int) $fkSoc).' AND entity IN ('.getEntity('societe').')');
+			$sources[] = 'mmimail_domain';
 		}
-		while ($resql && ($o = $this->db->fetch_object($resql))) {
-			$d = strtolower(trim((string) $o->domain));
-			if ($d !== '' && !self::isPublicDomain($d)) {
-				$out[$d] = !empty($o->with_subdomains) || !empty($out[$d]);
+		foreach ($sources as $t) {
+			$resql = $this->db->query('SELECT domain, with_subdomains FROM '.$p.$t.' WHERE fk_soc = '.((int) $fkSoc).' AND entity IN ('.getEntity('societe').')');
+			while ($resql && ($o = $this->db->fetch_object($resql))) {
+				$d = strtolower(trim((string) $o->domain));
+				if ($d !== '' && !self::isPublicDomain($d)) {
+					$out[$d] = !empty($o->with_subdomains) || !empty($out[$d]);
+				}
 			}
 		}
 
@@ -516,8 +548,8 @@ class MmiExchangeRelink
 	}
 
 	/**
-	 * Tiers ayant déclaré ce domaine (ou, à défaut, son parent le plus précis) : extrafield
-	 * mmiexchanges_domains et table mmimail_domain. Vide si personne, ou domaine grand public.
+	 * Tiers ayant déclaré ce domaine (ou, à défaut, son parent le plus précis) : table
+	 * mmiexchanges_domain, et mmimail_domain tant qu'elle existe. Vide si personne, ou domaine grand public.
 	 *
 	 * @param  DoliDB $db     Base
 	 * @param  string $domain Domaine
@@ -529,6 +561,13 @@ class MmiExchangeRelink
 		if ($domain === '' || self::isPublicDomain($domain)) {
 			return array();
 		}
+		// Un domaine de l'entreprise ne désigne jamais un tiers (RM4272)
+		if (!class_exists('MmiExchangeDomain')) {
+			require_once __DIR__.'/mmiexchangedomain.class.php';
+		}
+		if (MmiExchangeDomain::isOwn($domain)) {
+			return array();
+		}
 		// Le domaine et ses parents (mail.exemple.fr → exemple.fr) : une déclaration couvre ses sous-domaines.
 		$parts = explode('.', $domain);
 		$candidates = array();
@@ -537,16 +576,11 @@ class MmiExchangeRelink
 		}
 		$found = array();
 		$p = $db->prefix();
-		$hasField = self::hasDomainField($db);
 		foreach ($candidates as $c) {
-			$resql = false;
-			if ($hasField) {
-				$sql = 'SELECT fk_object, '.self::DOMAIN_FIELD.' AS domains FROM '.$p.'societe_extrafields WHERE '.self::DOMAIN_FIELD." LIKE '%".$db->escape($db->escapeforlike($c))."%'";
-				$resql = $db->query($sql);
-			}
+			$resql = $db->query('SELECT fk_soc, with_subdomains FROM '.$p."mmiexchanges_domain WHERE domain = '".$db->escape($c)."' AND entity IN (".getEntity('societe').')');
 			while ($resql && ($o = $db->fetch_object($resql))) {
-				if (in_array($c, self::parseDomains($o->domains), true)) {
-					$found[(int) $o->fk_object] = true;
+				if ($c === $domain || !empty($o->with_subdomains)) {
+					$found[(int) $o->fk_soc] = true;
 				}
 			}
 			if (self::hasMmimailDomains($db)) {
