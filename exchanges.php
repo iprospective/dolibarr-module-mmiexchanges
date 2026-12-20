@@ -105,7 +105,9 @@ $links = MmiExchangesTab::linksFor($db, array_column($exchanges, 'id'));
 $hookRows = array();
 if ($page === 0) {
 	$hookmanager->initHooks(array(MmiExchangesTab::HOOK_CONTEXT));
-	$parameters = array('objecttype' => $element, 'id' => $id, 'filters' => $filters);
+	// 'source' : l'onglet appelant. Un module dont les échanges sont déjà dans les tables communes (mmimail
+	// après RM4072) ne renvoie rien quand source = 'mmiexchanges' : sinon ses lignes apparaîtraient deux fois.
+	$parameters = array('objecttype' => $element, 'id' => $id, 'filters' => $filters, 'source' => 'mmiexchanges');
 	$dummy = new stdClass();
 	$hookAction = '';
 	$reshook = $hookmanager->executeHooks('addExchangeRows', $parameters, $dummy, $hookAction);
