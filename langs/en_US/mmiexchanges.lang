@@ -48,3 +48,14 @@ MMIExchangesDomains = Email domains (exchanges)
 MMIExchangesDomainsHelp = Email domains of this third party, comma separated (e.g. example.com). Exchanges with an unknown address at these domains (subdomains included) are linked to the third party. Public domains (gmail.com…) are ignored.
 MMIEXCHANGES_RELINK_ON_CHANGE = Recompute exchange links when a third party, contact or user changes (email, phone, domain)
 MMIEXCHANGES_PUBLIC_DOMAINS = Public email domains in addition to the built-in list (never linked by domain), comma separated
+
+# RM4295 — suggested domains
+MMIExchangesDomainSuggestTitle = Suggested domains for this thirdparty
+MMIExchangesDomainSuggestHelp = Domains seen in exchanges, declared by no thirdparty, whose name looks like the thirdparty's. Declaring a domain links to this thirdparty the exchanges of its unknown addresses (subdomains included).
+MMIExchangesDomainSuggestCount = %s exchange(s)
+MMIExchangesDomainDeclare = Declare
+MMIExchangesDomainReject = Ignore
+MMIExchangesDomainDeclared = Domain %s declared: %s exchange link(s) added
+MMIExchangesDomainRejected = Domain %s ignored for this thirdparty
+MMIExchangesDomainNotProposed = This domain is not suggested for this thirdparty
+MMIExchangesNoDomainField = Thirdparty domain field missing: reactivate the module

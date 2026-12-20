@@ -510,9 +510,24 @@ class MmiExchangeRelink
 	 */
 	public static function thirdpartyForDomain($db, $domain)
 	{
+		$owners = self::domainOwners($db, $domain);
+
+		return count($owners) === 1 ? (int) $owners[0] : 0;
+	}
+
+	/**
+	 * Tiers ayant déclaré ce domaine (ou, à défaut, son parent le plus précis) : extrafield
+	 * mmiexchanges_domains et table mmimail_domain. Vide si personne, ou domaine grand public.
+	 *
+	 * @param  DoliDB $db     Base
+	 * @param  string $domain Domaine
+	 * @return int[]          Identifiants de tiers
+	 */
+	public static function domainOwners($db, $domain)
+	{
 		$domain = strtolower(trim((string) $domain));
 		if ($domain === '' || self::isPublicDomain($domain)) {
-			return 0;
+			return array();
 		}
 		// Le domaine et ses parents (mail.exemple.fr → exemple.fr) : une déclaration couvre ses sous-domaines.
 		$parts = explode('.', $domain);
@@ -548,7 +563,7 @@ class MmiExchangeRelink
 			}
 		}
 
-		return count($found) === 1 ? (int) key($found) : 0;
+		return array_keys($found);
 	}
 
 	/**

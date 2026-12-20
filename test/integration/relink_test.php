@@ -214,9 +214,33 @@ check('purge --write : orphelin retiré', count_rows('mmiexchanges_link', "eleme
 $out = shell_exec(escapeshellcmd($php).' '.escapeshellarg($purge).$hostOpt.' 2>&1');
 check('purge relancée : plus aucun orphelin', strpos((string) $out, 'liens orphelins : 0,') !== false);
 
+// 8e. Domaines proposés (RM4295) : nom de domaine proche du nom du tiers, déclaré par personne
+if (!class_exists('MmiExchangeDomainSuggest')) {
+	dol_include_once('/mmiexchanges/class/mmiexchangedomainsuggest.class.php');
+}
+$guess = $tag.'.example';						// label = « rm4196-<date> », mots tous dans le nom du tiers
+$guess2 = $tag.'-x.example';
+$e7 = rec(7, array(array('role' => 'from', 'value' => 'devis@'.$guess)));
+$e8 = rec(8, array(array('role' => 'from', 'value' => 'compta@'.$guess2)));
+$sg = new MmiExchangeDomainSuggest($db);
+$soc->fetch($socId);
+$list = array_column($sg->suggestFor($soc, 10), 'domain');
+check('proposé : domaine proche du nom, déclaré par personne', in_array($guess, $list, true));
+check('non proposé : domaine déjà déclaré par le tiers', !in_array($dom, $list, true));
+check('proposition seule : aucun lien posé', !has_link($e7, 'societe', $socId, 'domain'));
+$n = $sg->declare($soc, $guess, $user);
+check('déclarer : échanges rattachés ('.$n.')', $n >= 1 && has_link($e7, 'societe', $socId, 'domain'));
+$soc->fetch($socId);
+$soc->fetch_optionals();
+check('déclarer : domaine ajouté aux domaines du tiers', in_array($guess, MmiExchangeRelink::parseDomains($soc->array_options['options_mmiexchanges_domains'], ''), true));
+check('déclaré : plus proposé', !in_array($guess, array_column($sg->suggestFor($soc, 10), 'domain'), true));
+check('ignorer', $sg->reject($socId, $guess2, $user) === 1 && $sg->reject($socId, $guess2, $user) === 0);
+check('ignoré : plus proposé pour ce tiers', !in_array($guess2, array_column($sg->suggestFor($soc, 10), 'domain'), true));
+check('ignoré : aucun lien posé', !has_link($e8, 'societe', $socId, 'domain'));
+
 // 8d. Clés étrangères internes (RM4275) : posées à l'activation, suppression d'un échange en cascade
 $r = $db->query("SELECT COUNT(*) AS n FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_TYPE = 'FOREIGN KEY' AND CONSTRAINT_NAME LIKE 'fk\\_mmiexchanges\\_%'");
-check('7 clés étrangères internes posées', $r && (int) $db->fetch_object($r)->n === 7);
+check('8 clés étrangères posées (7 internes + refus → tiers)', $r && (int) $db->fetch_object($r)->n === 8);
 $e6 = rec(6, array(array('role' => 'from', 'value' => 'cascade@'.$dom)));
 $m->addLink($e6, 'societe', $socId, 'manuel', $user);
 check('échange de test avec corps, participant et lien', count_rows('mmiexchanges_body', 'fk_exchange = '.$e6) === 1 && count_rows('mmiexchanges_participant', 'fk_exchange = '.$e6) === 1 && count_rows('mmiexchanges_link', 'fk_exchange = '.$e6) >= 1);
@@ -231,12 +255,12 @@ foreach (array('link', 'participant', 'body') as $t) {
 	$db->query('DELETE FROM '.$db->prefix().'mmiexchanges_'.$t.' WHERE fk_exchange IN ('.$list.')');
 }
 $db->query('DELETE FROM '.$db->prefix().'mmiexchanges_exchange WHERE rowid IN ('.$list.')');
-$addrWhere = "(value LIKE '%".$db->escape($tag)."%' OR value IN ('moi@exemple.test', '+33499776655'))";
+$addrWhere = "(value LIKE '%".$db->escape($tag)."%' OR value IN ('moi@exemple.test', '+33499776655'))";	// .example compris
 $db->query('DELETE FROM '.$db->prefix().'mmiexchanges_address_link WHERE fk_address IN (SELECT rowid FROM (SELECT rowid FROM '.$db->prefix().'mmiexchanges_address WHERE '.$addrWhere.') AS t)');
 $db->query('DELETE FROM '.$db->prefix().'mmiexchanges_address WHERE '.$addrWhere);
 $soc->delete($socId, $user);
 check('nettoyage : plus aucune trace', count_rows('mmiexchanges_exchange', 'rowid IN ('.$list.')') === 0 && count_rows('mmiexchanges_address', $addrWhere) === 0
-	&& count_rows('societe', 'rowid = '.$socId) === 0);
+	&& count_rows('societe', 'rowid = '.$socId) === 0 && count_rows('mmiexchanges_domain_reject', 'fk_soc = '.$socId) === 0);
 if (!$wasActive && !isset($opts['keep-module'])) {
 	unActivateModule('modMMIExchanges');
 }

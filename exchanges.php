@@ -19,6 +19,7 @@ require_once __DIR__.'/main_load.inc.php';
 dol_include_once('/mmiexchanges/class/mmiexchange.class.php');
 dol_include_once('/mmiexchanges/class/mmiexchangereader.class.php');
 dol_include_once('/mmiexchanges/class/mmiexchangestab.class.php');
+dol_include_once('/mmiexchanges/class/mmiexchangedomainsuggest.class.php');
 
 /** @var DoliDB $db */
 /** @var Translate $langs */
@@ -80,6 +81,26 @@ if (($action === 'attach' || $action === 'detach') && $canLink) {
 	} else {
 		$res = $exchange->removeManualLink($fkExchange, $element, $id, $user);
 		setEventMessages($langs->trans($res > 0 ? 'MMIExchangesDetached' : ($res === 0 ? 'MMIExchangesNotManual' : 'Error')), null, $res < 0 ? 'errors' : 'mesgs');
+	}
+	header('Location: '.$_SERVER['PHP_SELF'].'?objecttype='.urlencode($element).'&id='.$id);
+	exit;
+}
+
+// ── Domaines proposés pour un tiers (RM4295) : déclarer / ignorer ─────────────
+$canDeclare = $element === 'societe' && $user->hasRight('societe', 'creer') && MmiExchangeRelink::hasDomainField($db);
+if (($action === 'declaredomain' || $action === 'rejectdomain') && $canDeclare) {
+	$domain = strtolower(trim(GETPOST('domain', 'alphanohtml')));
+	$suggest = new MmiExchangeDomainSuggest($db);
+	// Seul un domaine effectivement proposé peut être déclaré ou ignoré d'ici
+	$proposed = in_array($domain, array_column($suggest->suggestFor($object, 50), 'domain'), true);
+	if (!$proposed) {
+		setEventMessages($langs->trans('MMIExchangesDomainNotProposed'), null, 'errors');
+	} elseif ($action === 'declaredomain') {
+		$n = $suggest->declare($object, $domain, $user);
+		setEventMessages($n >= 0 ? $langs->trans('MMIExchangesDomainDeclared', $domain, $n) : $langs->trans($suggest->error ?: 'Error'), null, $n >= 0 ? 'mesgs' : 'errors');
+	} else {
+		$r = $suggest->reject((int) $object->id, $domain, $user);
+		setEventMessages($r >= 0 ? $langs->trans('MMIExchangesDomainRejected', $domain) : $suggest->error, null, $r >= 0 ? 'mesgs' : 'errors');
 	}
 	header('Location: '.$_SERVER['PHP_SELF'].'?objecttype='.urlencode($element).'&id='.$id);
 	exit;
@@ -147,6 +168,27 @@ print $langs->trans('DateStart').' '.$form->selectDate($dateFrom ?: -1, 'date_fr
 print $langs->trans('DateEnd').' '.$form->selectDate($dateTo ?: -1, 'date_to', 0, 0, 1, '', 1, 0).' ';
 print '<input type="submit" class="button small" value="'.$langs->trans('Search').'">';
 print '</form><br>';
+
+// Domaines proposés (RM4295) : première page seulement, sans filtre
+if ($canDeclare && $page === 0) {
+	$suggestions = (new MmiExchangeDomainSuggest($db))->suggestFor($object, 5);
+	if ($suggestions) {
+		print '<div class="mmiexchanges-domain-suggest">';
+		print '<table class="noborder centpercent"><tr class="liste_titre"><th colspan="3">'.$form->textwithpicto($langs->trans('MMIExchangesDomainSuggestTitle'), $langs->trans('MMIExchangesDomainSuggestHelp')).'</th></tr>';
+		foreach ($suggestions as $sg) {
+			print '<tr class="oddeven"><td><span class="fas fa-at pictofixedwidth opacitymedium"></span><strong>'.dol_escape_htmltag($sg['domain']).'</strong></td>';
+			print '<td class="opacitymedium">'.$langs->trans('MMIExchangesDomainSuggestCount', $sg['nb']).'</td><td class="right nowraponall">';
+			foreach (array('declaredomain' => array('MMIExchangesDomainDeclare', 'button small'), 'rejectdomain' => array('MMIExchangesDomainReject', 'button small button-cancel')) as $act => $btn) {
+				print '<form method="POST" action="'.$baseUrl.'" class="inline-block">';
+				print '<input type="hidden" name="token" value="'.newToken().'"><input type="hidden" name="action" value="'.$act.'">';
+				print '<input type="hidden" name="domain" value="'.dol_escape_htmltag($sg['domain']).'">';
+				print '<input type="submit" class="'.$btn[1].'" value="'.dol_escape_htmltag($langs->trans($btn[0])).'"></form> ';
+			}
+			print '</td></tr>';
+		}
+		print '</table></div><br>';
+	}
+}
 
 print '<div class="div-table-responsive"><table class="noborder centpercent">';
 print '<tr class="liste_titre"><th>'.$langs->trans('Date').'</th><th></th><th>'.$langs->trans('MMIExchangesSubject').'</th>';
