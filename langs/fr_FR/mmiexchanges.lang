@@ -48,3 +48,14 @@ MMIExchangesDomains = Domaines de messagerie (échanges)
 MMIExchangesDomainsHelp = Domaines de messagerie de ce tiers, séparés par des virgules (ex. exemple.fr, exemple.com). Les emails d'une adresse inconnue à ces domaines (sous-domaines compris) sont rattachés au tiers. Les domaines grand public (gmail.com, orange.fr…) sont ignorés.
 MMIEXCHANGES_RELINK_ON_CHANGE = Recalculer les rattachements des échanges quand un tiers, un contact ou un utilisateur change (email, téléphone, domaine)
 MMIEXCHANGES_PUBLIC_DOMAINS = Domaines grand public en plus de la liste intégrée (jamais rattachés par domaine), séparés par des virgules
+
+# RM4295 — domaines proposés
+MMIExchangesDomainSuggestTitle = Domaines proposés pour ce tiers
+MMIExchangesDomainSuggestHelp = Domaines vus dans les échanges, déclarés par aucun tiers, dont le nom ressemble à celui du tiers. Déclarer un domaine rattache à ce tiers les échanges de ses adresses inconnues (sous-domaines compris).
+MMIExchangesDomainSuggestCount = %s échange(s)
+MMIExchangesDomainDeclare = Déclarer
+MMIExchangesDomainReject = Ignorer
+MMIExchangesDomainDeclared = Domaine %s déclaré : %s lien(s) d'échanges ajouté(s)
+MMIExchangesDomainRejected = Domaine %s ignoré pour ce tiers
+MMIExchangesDomainNotProposed = Ce domaine n'est pas proposé pour ce tiers
+MMIExchangesNoDomainField = Champ des domaines du tiers absent : réactiver le module
