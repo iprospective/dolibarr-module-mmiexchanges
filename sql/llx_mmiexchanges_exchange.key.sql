@@ -6,3 +6,4 @@ ALTER TABLE llx_mmiexchanges_exchange ADD INDEX idx_mmiexchanges_exchange_soc (e
 ALTER TABLE llx_mmiexchanges_exchange ADD INDEX idx_mmiexchanges_exchange_conv (fk_conversation, date_exchange);
 ALTER TABLE llx_mmiexchanges_exchange ADD INDEX idx_mmiexchanges_exchange_date (entity, date_exchange);
 ALTER TABLE llx_mmiexchanges_exchange ADD INDEX idx_mmiexchanges_exchange_actioncomm (fk_actioncomm);
+ALTER TABLE llx_mmiexchanges_exchange ADD FULLTEXT INDEX ft_mmiexchanges_exchange_subject (subject);

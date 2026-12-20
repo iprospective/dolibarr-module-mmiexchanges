@@ -38,6 +38,8 @@ Les fournisseurs n'écrivent jamais en SQL dans ces tables : ils passent par `re
 - Rattachement manuel (droit `link`) vers un projet, devis, commande, facture ou contact du même tiers ;
   détachement des seuls liens posés à la main (`MmiExchange::removeManualLink()`).
 - Point d'extension : hook `addExchangeRows`, contexte `mmiexchangestab` (même contrat que dans mmimail).
+  Paramètre `source` = `'mmiexchanges'` quand c'est cet onglet qui appelle : un module dont les échanges sont
+  déjà dans les tables communes (mmimail après RM4072) n'y renvoie rien, sinon ses lignes seraient en double.
 - Coexistence avec mmimail : tant que mmimail porte son propre onglet (jusqu'à RM4072), celui-ci est
   masqué quand mmimail est actif, sauf réglage `MMIEXCHANGES_TAB_WITH_MMIMAIL`. Les conditions des onglets
   sont évaluées par `verifCond()` : pas de point, de crochet ni de regex (refusés par `dol_eval`).
