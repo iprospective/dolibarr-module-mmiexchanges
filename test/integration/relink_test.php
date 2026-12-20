@@ -214,6 +214,17 @@ check('purge --write : orphelin retiré', count_rows('mmiexchanges_link', "eleme
 $out = shell_exec(escapeshellcmd($php).' '.escapeshellarg($purge).$hostOpt.' 2>&1');
 check('purge relancée : plus aucun orphelin', strpos((string) $out, 'liens orphelins : 0,') !== false);
 
+// 8d. Clés étrangères internes (RM4275) : posées à l'activation, suppression d'un échange en cascade
+$r = $db->query("SELECT COUNT(*) AS n FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_TYPE = 'FOREIGN KEY' AND CONSTRAINT_NAME LIKE 'fk\\_mmiexchanges\\_%'");
+check('7 clés étrangères internes posées', $r && (int) $db->fetch_object($r)->n === 7);
+$e6 = rec(6, array(array('role' => 'from', 'value' => 'cascade@'.$dom)));
+$m->addLink($e6, 'societe', $socId, 'manuel', $user);
+check('échange de test avec corps, participant et lien', count_rows('mmiexchanges_body', 'fk_exchange = '.$e6) === 1 && count_rows('mmiexchanges_participant', 'fk_exchange = '.$e6) === 1 && count_rows('mmiexchanges_link', 'fk_exchange = '.$e6) >= 1);
+$db->query('DELETE FROM '.$db->prefix().'mmiexchanges_exchange WHERE rowid = '.$e6);
+check('échange supprimé : corps, participants et liens partis en cascade', count_rows('mmiexchanges_body', 'fk_exchange = '.$e6) + count_rows('mmiexchanges_participant', 'fk_exchange = '.$e6) + count_rows('mmiexchanges_link', 'fk_exchange = '.$e6) === 0);
+$ok = $db->query('INSERT INTO '.$db->prefix().'mmiexchanges_body (fk_exchange, body_text, is_truncated) VALUES ('.($e6 + 1000000).", 'x', 0)");
+check('corps sans échange refusé', !$ok);
+
 // 9. Nettoyage
 $list = implode(',', array_map('intval', $ids));
 foreach (array('link', 'participant', 'body') as $t) {

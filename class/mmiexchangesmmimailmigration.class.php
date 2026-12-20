@@ -496,21 +496,33 @@ class MmiExchangesMmimailMigration
 		if ($this->dryRun) {
 			return array('exchanges_deleted' => $toDelete, 'mapping_deleted' => $mapping, 'detail_reset' => -1);
 		}
-		$sub = 'SELECT fk_exchange FROM '.$p."mmiexchanges_migration_map WHERE source = '".self::SOURCE."' AND created = 1";
 		$this->db->begin();
-		foreach (array('mmiexchanges_link', 'mmiexchanges_participant', 'mmiexchanges_body') as $t) {
-			$this->db->query('DELETE FROM '.$p.$t.' WHERE fk_exchange IN ('.$sub.')');
-		}
-		$r = $this->db->query('DELETE FROM '.$p.'mmiexchanges_exchange WHERE rowid IN ('.$sub.')');
-		$stats['exchanges_deleted'] = $r ? (int) $this->db->affected_rows($r) : 0;
+		// 1. Tables de détail d'abord : la correspondance est encore complète (RM4275 : supprimer un
+		//    échange efface en cascade sa ligne de correspondance)
 		foreach (self::DETAIL_TABLES as $t) {
 			if ($this->tableExists($t) && $this->columnExists($t, 'fk_exchange')) {
 				$r = $this->db->query('UPDATE '.$p.$t.' SET fk_exchange = NULL WHERE fk_message IN (SELECT fk_source FROM '.$p."mmiexchanges_migration_map WHERE source = '".self::SOURCE."')");
 				$stats['detail_reset'] += $r ? (int) $this->db->affected_rows($r) : 0;
 			}
 		}
-		$r = $this->db->query('DELETE FROM '.$p."mmiexchanges_migration_map WHERE source = '".self::SOURCE."'");
-		$stats['mapping_deleted'] = $r ? (int) $this->db->affected_rows($r) : 0;
+		// 2. Échanges créés par la migration, par lots d'identifiants (enfants supprimés explicitement :
+		//    une base sans clés étrangères reste propre)
+		$ids = array();
+		$r = $this->db->query('SELECT fk_exchange FROM '.$p."mmiexchanges_migration_map WHERE source = '".self::SOURCE."' AND created = 1");
+		while ($r && ($o = $this->db->fetch_object($r))) {
+			$ids[] = (int) $o->fk_exchange;
+		}
+		foreach (array_chunk($ids, 1000) as $chunk) {
+			$in = implode(',', $chunk);
+			foreach (array('mmiexchanges_link', 'mmiexchanges_participant', 'mmiexchanges_body') as $t) {
+				$this->db->query('DELETE FROM '.$p.$t.' WHERE fk_exchange IN ('.$in.')');
+			}
+			$r = $this->db->query('DELETE FROM '.$p.'mmiexchanges_exchange WHERE rowid IN ('.$in.')');
+			$stats['exchanges_deleted'] += $r ? (int) $this->db->affected_rows($r) : 0;
+		}
+		// 3. Correspondance restante (échanges seulement complétés, et celles d'avant les clés)
+		$this->db->query('DELETE FROM '.$p."mmiexchanges_migration_map WHERE source = '".self::SOURCE."'");
+		$stats['mapping_deleted'] = $mapping;
 		// Fils vidés par la suppression
 		$this->db->query('DELETE c FROM '.$p.'mmiexchanges_conversation AS c LEFT JOIN '.$p.'mmiexchanges_exchange AS e ON e.fk_conversation = c.rowid WHERE e.rowid IS NULL');
 		$this->db->commit();
