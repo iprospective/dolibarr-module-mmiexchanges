@@ -133,22 +133,39 @@ class MmiExchangeDomainSuggest
 		if (!array_diff($domTokens, self::GENERIC_WORDS) || in_array($compactDom, self::GENERIC_WORDS, true)) {
 			return 0.0;
 		}
-		// Mots du domaine tous présents dans le nom (dupont-piscines ↔ Piscines Dupont), ou l'inverse
+		// Mots du domaine tous présents dans le nom (dupont-piscines ↔ Piscines Dupont), ou l'inverse. Au moins
+		// un mot commun doit être distinctif (pas un mot générique du métier : 3b-constructions ↔ MB Constructions)
+		$distinct = array_values(array_diff(array_unique($tokens), self::GENERIC_WORDS));
 		$significant = array_values(array_filter($domTokens, function ($t) {
 			return strlen($t) >= 3;
 		}));
+		$sigDistinct = array_values(array_diff($significant, self::GENERIC_WORDS));
 		// Un seul mot doit couvrir au moins 60 % du nom (sinon : un mot d'un nom composé, typiquement
 		// le nom de famille d'un particulier — fabre.la pour « Fabre Jean Marc »)
 		$coverage = strlen(implode('', $significant)) / max(1, strlen($compactName));
-		if ($significant && !array_diff($significant, $tokens) && (count($significant) >= 2 || $coverage >= 0.6)) {
+		if ($sigDistinct && !array_diff($significant, $tokens) && (count($significant) >= 2 || $coverage >= 0.6)) {
 			return 0.95;
 		}
-		if (count($tokens) >= 2 && !array_diff($tokens, $domTokens)) {
+		if (count(array_unique($tokens)) >= 2 && $distinct && !array_diff($tokens, $domTokens)) {
 			return 0.95;
 		}
-		// L'un contient l'autre (dupontpiscines.fr ↔ Dupont Piscines Sud), sur au moins 5 caractères
-		$short = strlen($compactDom) <= strlen($compactName) ? $compactDom : $compactName;
-		$long = $short === $compactDom ? $compactName : $compactDom;
+		// Comparaisons d'écriture sur les parties distinctives seulement (mots génériques retirés)
+		$strip = function ($compact, array $words) {
+			foreach ($words as $w) {
+				if (in_array($w, self::GENERIC_WORDS, true)) {
+					$compact = str_replace($w, '', $compact);
+				}
+			}
+			return $compact;
+		};
+		$coreName = $strip($compactName, $tokens);
+		$coreDom = $strip($compactDom, array_merge($domTokens, $tokens));
+		if (strlen($coreName) < 3 || strlen($coreDom) < 3) {
+			return 0.0;
+		}
+		// L'un contient l'autre (dupontpiscines.fr ↔ Dupont Piscines Sud), parties distinctives, 5 caractères au moins
+		$short = strlen($coreDom) <= strlen($coreName) ? $coreDom : $coreName;
+		$long = $short === $coreDom ? $coreName : $coreDom;
 		if (strlen($short) >= 5 && strpos($long, $short) !== false && strlen($short) / strlen($long) >= 0.6) {
 			return 0.9;
 		}
@@ -161,10 +178,10 @@ class MmiExchangeDomainSuggest
 				return 0.85;
 			}
 		}
-		// Proximité d'écriture (faute de frappe, pluriel)
-		if (strlen($compactDom) <= 255 && strlen($compactName) <= 255) {
-			$ratio = 1 - levenshtein($compactDom, $compactName) / max(strlen($compactDom), strlen($compactName));
-			if ($ratio >= self::MIN_SCORE) {
+		// Proximité d'écriture (faute de frappe, pluriel) sur les parties distinctives
+		if (strlen($coreDom) <= 255 && strlen($coreName) <= 255) {
+			$ratio = 1 - levenshtein($coreDom, $coreName) / max(strlen($coreDom), strlen($coreName));
+			if ($ratio >= 0.85) {
 				return round($ratio, 2);
 			}
 		}

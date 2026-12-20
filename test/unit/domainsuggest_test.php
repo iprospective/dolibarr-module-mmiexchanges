@@ -19,9 +19,14 @@ $ok = array(
 	array('Dupont Piscines', 'dupontpiscines.com', 1.0),
 	array('Dupont Piscines Sud', 'dupontpiscines.fr', 0.9),
 	array('Marescot Luc', 'marescot.eu', 0.95),
+	array('Summum Piscines & Spa', 'summumpiscines.fr', 0.9),
+	array('Étoile piscines', 'etoile-piscines.com', 1.0),
+	array('Guyon Sebastien', 'sebastien-guyon.com', 0.95),
+	array('MB Constructions', 'mbconstructions.fr', 1.0),
+	array('Piscines Dupont', 'dupont.fr', 0.9),		// mot générique retiré : même nom distinctif
 	array('Bâtiment Travaux Publics Rhône', 'btpr.fr', 0.85),
 	array('Aquaconcept', 'aqua-concept.fr', 1.0),
-	array('Piscinelle', 'piscinel.fr', 0.8),
+	array('Piscinelle', 'piscinele.fr', 0.85),
 	array('Piscines Dupont', 'piscines-dupont.fr', 0.95),
 );
 foreach ($ok as $c) {
@@ -37,7 +42,11 @@ $ko = array(
 	array('Bleu', 'bleu.fr.x'),
 	array('Fabre Jean Marc', 'fabre.la'),			// nom de famille seul d'un particulier
 	array('nom prénom', 'lheureux.nom.fr'),		// zone .nom.fr
-	array('Piscines Dupont', 'dupont.fr'),			// un mot sur deux
+	array('MB CONSTRUCTIONS', '3b-constructions.fr'),	// seul mot commun générique
+	array('MB CONSTRUCTIONS', 'econstructions.fr'),
+	array('MB CONSTRUCTIONS', 'lmconstructions.com'),
+	array('Thomas Thomas', 'thomas-sa.fr'),			// mot répété
+	array('Richard- Dom', 'richardson.fr'),			// ressemblance trop lâche
 );
 foreach ($ko as $c) {
 	$s = $S::score($c[0], $c[1]);
