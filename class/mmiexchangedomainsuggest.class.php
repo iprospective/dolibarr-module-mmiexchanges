@@ -166,7 +166,10 @@ class MmiExchangeDomainSuggest
 		// L'un contient l'autre (dupontpiscines.fr ↔ Dupont Piscines Sud), parties distinctives, 5 caractères au moins
 		$short = strlen($coreDom) <= strlen($coreName) ? $coreDom : $coreName;
 		$long = $short === $coreDom ? $coreName : $coreDom;
-		if (strlen($short) >= 5 && strpos($long, $short) !== false && strlen($short) / strlen($long) >= 0.6) {
+		// Domaine contenu dans le nom : 60 % suffisent (schenkel-electricite ↔ Schenkel David) ; nom contenu
+		// dans un domaine plus long, le reste du domaine est inexpliqué : 75 % (misterdan ≠ Mister Pool)
+		$min = $short === $coreDom ? 0.6 : 0.75;
+		if (strlen($short) >= 5 && strpos($long, $short) !== false && strlen($short) / strlen($long) >= $min) {
 			return 0.9;
 		}
 		// Sigle (« Bâtiment Travaux Publics Rhône » → btpr.fr)
