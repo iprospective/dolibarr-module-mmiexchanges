@@ -257,6 +257,7 @@ class MmiExchangesMmimailMigration
 		$mapped = $this->tableExists('mmiexchanges_migration_map');
 		$entityDefault = (int) $conf->entity;
 		$exchange = new MmiExchange($this->db);
+		$exchange->deferCounters = true;		// compteurs recalculés une fois à la fin (perf)
 		$last = (int) $afterId;
 		while (true) {
 			$n = $this->batch;
@@ -344,6 +345,7 @@ class MmiExchangesMmimailMigration
 			}
 		}
 		if (!$this->dryRun) {
+			$stats['recount'] = MmiExchange::recountAll($this->db);
 			$skipped = 0;
 			$stats['manual_address_links'] = $this->copyManualAddressLinks($skipped);
 			$stats['orphan_address_links_skipped'] = $skipped;

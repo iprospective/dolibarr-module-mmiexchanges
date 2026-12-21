@@ -483,6 +483,7 @@ class MmiExchangesAgendaImport
 					continue;
 				}
 				$ex = new MmiExchange($this->db);
+				$ex->deferCounters = true;		// compteurs recalculés une fois à la fin (perf)
 				$id = $ex->record($data, $user, $this->withTriggers ? 0 : 1);
 				if ($id > 0) {
 					$stats['recorded']++;
@@ -498,6 +499,10 @@ class MmiExchangesAgendaImport
 				break;
 			}
 			// En essai à blanc, rien n'est écrit : on avance par id (sinon on relirait le même lot).
+		}
+		// Mode lot : compteurs des correspondants et des fils recalculés une fois (perf, RM4243)
+		if (!$this->dryRun && $stats['recorded'] > 0) {
+			$stats['recount'] = MmiExchange::recountAll($this->db);
 		}
 
 		return $stats;

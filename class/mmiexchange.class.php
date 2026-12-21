@@ -94,6 +94,11 @@ class MmiExchange extends CommonObject
 	public $writeErrors = array();
 	/** @var bool Vrai si le dernier record() a créé l'échange (faux s'il l'a complété) */
 	public $created = false;
+	/**
+	 * @var bool Mode lot (reprises, migrations) : les compteurs des correspondants et des fils ne sont pas
+	 *           tenus à chaque échange ; l'appelant lance recountAll() une fois à la fin (RM4243, perf).
+	 */
+	public $deferCounters = false;
 
 	/**
 	 * @param DoliDB $db Database handler
@@ -291,9 +296,15 @@ class MmiExchange extends CommonObject
 		foreach ($data['participants'] as $p) {
 			$fkAddress = $addr->resolve($p['kind'], $p['value'], $p['name']);
 			if ($fkAddress > 0) {
-				$changed = $this->addParticipant($id, $fkAddress, $p['role']) || $changed;
+				// Compteur incrémental : +1 seulement à la PREMIÈRE participation du correspondant à cet
+				// échange (quel que soit le rôle) — plus de COUNT(DISTINCT) à chaque échange (RM4243, perf)
+				$firstInExchange = !$this->deferCounters && !$this->hasParticipation($id, $fkAddress);
+				$added = $this->addParticipant($id, $fkAddress, $p['role']);
+				$changed = $added || $changed;
 				$addressIds[] = array($fkAddress, $p['role']);
-				$this->touchAddress($fkAddress, $data['date']);
+				if (!$this->deferCounters) {
+					$this->touchAddress($fkAddress, $data['date'], $added && $firstInExchange);
+				}
 			}
 		}
 
@@ -720,18 +731,62 @@ class MmiExchange extends CommonObject
 	}
 
 	/**
-	 * Compteur et date du dernier échange d'un correspondant.
+	 * Le correspondant participe-t-il déjà à cet échange (quel que soit le rôle) ? Index uk_mmiexchanges_participant.
 	 *
+	 * @param  int $id        Échange
 	 * @param  int $fkAddress Correspondant
-	 * @param  int $date      Date de l'échange
+	 * @return bool
+	 */
+	private function hasParticipation($id, $fkAddress)
+	{
+		$resql = $this->db->query('SELECT 1 FROM '.$this->db->prefix().'mmiexchanges_participant WHERE fk_exchange = '.((int) $id).' AND fk_address = '.((int) $fkAddress).' LIMIT 1');
+
+		return $resql && $this->db->num_rows($resql) > 0;
+	}
+
+	/**
+	 * Compteur et date du dernier échange d'un correspondant, en incrémental.
+	 *
+	 * @param  int  $fkAddress Correspondant
+	 * @param  int  $date      Date de l'échange
+	 * @param  bool $increment Nouvelle participation : compteur + 1
 	 * @return void
 	 */
-	private function touchAddress($fkAddress, $date)
+	private function touchAddress($fkAddress, $date, $increment)
 	{
-		$sql = 'UPDATE '.$this->db->prefix().'mmiexchanges_address SET nb_exchanges = (SELECT COUNT(DISTINCT fk_exchange) FROM '.$this->db->prefix().'mmiexchanges_participant WHERE fk_address = '.((int) $fkAddress).')';
-		$sql .= ", date_last_exchange = CASE WHEN date_last_exchange IS NULL OR date_last_exchange < '".$this->db->idate($date)."' THEN '".$this->db->idate($date)."' ELSE date_last_exchange END";
+		$d = "'".$this->db->idate($date)."'";
+		$sql = 'UPDATE '.$this->db->prefix().'mmiexchanges_address SET date_last_exchange = CASE WHEN date_last_exchange IS NULL OR date_last_exchange < '.$d.' THEN '.$d.' ELSE date_last_exchange END';
+		if ($increment) {
+			$sql .= ', nb_exchanges = nb_exchanges + 1';
+		}
 		$sql .= ' WHERE rowid = '.((int) $fkAddress);
 		$this->db->query($sql);
+	}
+
+	/**
+	 * Recalcul groupé des compteurs des correspondants et des fils (fin d'une reprise en mode lot, ou
+	 * réparation). Deux requêtes, quelle que soit la volumétrie.
+	 *
+	 * @param  DoliDB $db Base
+	 * @return array      array('addresses' => lignes modifiées, 'conversations' => lignes modifiées)
+	 */
+	public static function recountAll($db)
+	{
+		$p = $db->prefix();
+		$out = array('addresses' => 0, 'conversations' => 0);
+		$sql = 'UPDATE '.$p.'mmiexchanges_address AS a LEFT JOIN (SELECT pa.fk_address, COUNT(DISTINCT pa.fk_exchange) AS n, MAX(e.date_exchange) AS d';
+		$sql .= ' FROM '.$p.'mmiexchanges_participant AS pa INNER JOIN '.$p.'mmiexchanges_exchange AS e ON e.rowid = pa.fk_exchange GROUP BY pa.fk_address) AS s ON s.fk_address = a.rowid';
+		$sql .= ' SET a.nb_exchanges = COALESCE(s.n, 0), a.date_last_exchange = s.d';
+		$r = $db->query($sql);
+		$out['addresses'] = $r ? (int) $db->affected_rows($r) : -1;
+		$sql = 'UPDATE '.$p.'mmiexchanges_conversation AS c LEFT JOIN (SELECT e.fk_conversation, COUNT(*) AS n, MIN(e.date_exchange) AS d1, MAX(e.date_exchange) AS d2,';
+		$sql .= " SUBSTRING_INDEX(GROUP_CONCAT(e.direction ORDER BY e.date_exchange DESC, e.rowid DESC SEPARATOR ','), ',', 1) AS dir";
+		$sql .= ' FROM '.$p.'mmiexchanges_exchange AS e WHERE e.fk_conversation IS NOT NULL GROUP BY e.fk_conversation) AS s ON s.fk_conversation = c.rowid';
+		$sql .= ' SET c.nb_exchanges = COALESCE(s.n, 0), c.date_first = s.d1, c.date_last = s.d2, c.last_direction = s.dir';
+		$r = $db->query($sql);
+		$out['conversations'] = $r ? (int) $db->affected_rows($r) : -1;
+
+		return $out;
 	}
 
 	/**
@@ -765,16 +820,35 @@ class MmiExchange extends CommonObject
 				$fk = (int) $obj->rowid;
 			}
 		}
-		$this->db->query('UPDATE '.$this->db->prefix().$this->table_element.' SET fk_conversation = '.$fk.' WHERE rowid = '.((int) $id));
-
 		$t = $this->db->prefix().$this->table_element;
-		$sql = 'UPDATE '.$this->db->prefix().'mmiexchanges_conversation SET';
-		$sql .= ' nb_exchanges = (SELECT COUNT(*) FROM '.$t.' WHERE fk_conversation = '.$fk.'),';
-		$sql .= ' date_first = (SELECT MIN(date_exchange) FROM '.$t.' WHERE fk_conversation = '.$fk.'),';
-		$sql .= ' date_last = (SELECT MAX(date_exchange) FROM '.$t.' WHERE fk_conversation = '.$fk.'),';
-		$sql .= ' last_direction = (SELECT direction FROM '.$t.' WHERE fk_conversation = '.$fk.' ORDER BY date_exchange DESC, rowid DESC LIMIT 1)';
+		$resql = $this->db->query('SELECT fk_conversation, date_exchange, direction FROM '.$t.' WHERE rowid = '.((int) $id));
+		$cur = $resql ? $this->db->fetch_object($resql) : null;
+		$previous = $cur ? (int) $cur->fk_conversation : 0;
+		if ($previous === $fk) {
+			return $fk;			// déjà dans ce fil : compteurs à jour
+		}
+		$this->db->query('UPDATE '.$t.' SET fk_conversation = '.$fk.' WHERE rowid = '.((int) $id));
+		if ($this->deferCounters || !$cur) {
+			return $fk;
+		}
+		// Compteurs incrémentaux du fil (RM4243, perf) : plus de COUNT / MIN / MAX à chaque échange
+		$d = "'".$this->db->escape((string) $cur->date_exchange)."'";
+		$sql = 'UPDATE '.$this->db->prefix().'mmiexchanges_conversation SET nb_exchanges = nb_exchanges + 1,';
+		$sql .= ' date_first = CASE WHEN date_first IS NULL OR date_first > '.$d.' THEN '.$d.' ELSE date_first END,';
+		$sql .= " last_direction = CASE WHEN date_last IS NULL OR date_last <= ".$d." THEN '".$this->db->escape((string) $cur->direction)."' ELSE last_direction END,";
+		$sql .= ' date_last = CASE WHEN date_last IS NULL OR date_last < '.$d.' THEN '.$d.' ELSE date_last END';
 		$sql .= ' WHERE rowid = '.$fk;
 		$this->db->query($sql);
+		if ($previous > 0) {
+			// Changement de fil (rare) : l'ancien est recalculé entièrement
+			$sql = 'UPDATE '.$this->db->prefix().'mmiexchanges_conversation SET';
+			$sql .= ' nb_exchanges = (SELECT COUNT(*) FROM '.$t.' WHERE fk_conversation = '.$previous.'),';
+			$sql .= ' date_first = (SELECT MIN(date_exchange) FROM '.$t.' WHERE fk_conversation = '.$previous.'),';
+			$sql .= ' date_last = (SELECT MAX(date_exchange) FROM '.$t.' WHERE fk_conversation = '.$previous.'),';
+			$sql .= ' last_direction = (SELECT direction FROM '.$t.' WHERE fk_conversation = '.$previous.' ORDER BY date_exchange DESC, rowid DESC LIMIT 1)';
+			$sql .= ' WHERE rowid = '.$previous;
+			$this->db->query($sql);
+		}
 
 		return $fk;
 	}
