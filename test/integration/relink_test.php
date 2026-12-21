@@ -259,6 +259,24 @@ check('ignorer', $sg->reject($socId, $guess2, $user) === 1 && $sg->reject($socId
 check('ignoré : plus proposé pour ce tiers', !in_array($guess2, array_column($sg->suggestFor($soc, 10), 'domain'), true));
 check('ignoré : aucun lien posé', !has_link($e8, 'societe', $socId, 'domain'));
 
+// 8g. Compteurs incrémentaux (RM4243, perf) : identiques à un recalcul complet
+$multi = rec(10, array(array('role' => 'from', 'value' => 'compteur@'.$dom), array('role' => 'cc', 'value' => 'compteur@'.$dom), array('role' => 'to', 'value' => 'moi@exemple.test')));
+$x = new MmiExchange($db);
+$x->record(array('channel' => 'email', 'direction' => 'in', 'date' => dol_now() - 600 + 10, 'ext_ref' => '<'.$tag.'-10@x.test>', 'provider' => 'test', 'subject' => 'Test 10',
+	'participants' => array(array('role' => 'from', 'value' => 'compteur@'.$dom))), $user);	// rejoué : pas de double compte
+$r = $db->query('SELECT a.rowid, a.nb_exchanges, (SELECT COUNT(DISTINCT p.fk_exchange) FROM '.$db->prefix().'mmiexchanges_participant AS p WHERE p.fk_address = a.rowid) AS real_n FROM '.$db->prefix()."mmiexchanges_address AS a WHERE a.value LIKE '%".$db->escape($tag)."%'");
+$bad = 0;
+$seen = 0;
+while ($r && ($o = $db->fetch_object($r))) {
+	$seen++;
+	if ((int) $o->nb_exchanges !== (int) $o->real_n) {
+		$bad++;
+	}
+}
+check('compteurs des correspondants exacts ('.$seen.' correspondants, '.$bad.' écart)', $seen > 0 && $bad === 0);
+$r = $db->query('SELECT COUNT(*) AS n FROM '.$db->prefix().'mmiexchanges_conversation AS c WHERE c.nb_exchanges <> (SELECT COUNT(*) FROM '.$db->prefix().'mmiexchanges_exchange AS e WHERE e.fk_conversation = c.rowid) AND c.rowid IN (SELECT fk_conversation FROM '.$db->prefix().'mmiexchanges_exchange WHERE rowid IN ('.implode(',', array_map('intval', $ids)).'))');
+check('compteurs des fils exacts', $r && (int) $db->fetch_object($r)->n === 0);
+
 // 8d. Clés étrangères internes (RM4275) : posées à l'activation, suppression d'un échange en cascade
 $r = $db->query("SELECT COUNT(*) AS n FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_TYPE = 'FOREIGN KEY' AND CONSTRAINT_NAME LIKE 'fk\\_mmiexchanges\\_%'");
 check('9 clés étrangères posées (7 internes + refus et domaines → tiers)', $r && (int) $db->fetch_object($r)->n === 9);
